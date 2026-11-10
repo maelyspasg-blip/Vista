@@ -3804,8 +3804,67 @@ where se.type <> 'Entrée'
 order by s.user_id, s.annee, s.mois;
 ```
 
+- **Résultat du premier diagnostic (Maëlys, 2026-11-10)** : surtout des
+  faux positifs, qui viennent du seed des comptes invités
+  (`setup_guest_account`, migration `20260830110000`). Ce seed crée
+  Alimentation/Transport/Loisirs/Santé en Variable **non récurrentes**,
+  avec `mois_comptage` = mois de création du compte, et
+  « Téléphone & Internet » en Fixe non répétée (`mois_comptage` = M-1). Il
+  rattache ensuite ces mêmes `enveloppe_id` à 3 snapshots d'exemple
+  (M-3 à M-1) aux montants variables (132/148/141, 378…). Ces snapshots
+  sont donc **antérieurs** au mois de la catégorie. Le bug P086 ne produit
+  que des snapshots **postérieurs**. Un invité converti en vrai compte
+  repasse à `is_guest = false` (`clear_guest_status`) mais garde ces
+  données : le filtre `is_guest` seul ne suffit pas, l'ordre des dates,
+  lui, suffit.
+- **Diagnostic v2** (signature exacte, invités exclus) : voir les deux
+  requêtes ci-dessous.
+- **Réparation** : **NE PAS écrire** avant analyse du diagnostic v2
+  (décision de Maëlys).
 - **Statut** : **CORRIGÉ pour les archivages futurs (2026-11-10)**.
-  Réparation de l'historique en attente du diagnostic.
+  Historique en cours d'analyse.
+
+```sql
+-- Diagnostic P086 v2 — détail (vraie signature uniquement)
+with cat as (
+  select e.id, e.type,
+         coalesce(e.mois_comptage::date, date_trunc('month', e.date_fixe::date)::date) as mois_cat
+  from public.enveloppes e
+  where (e.type = 'Fixe' and coalesce(e.repete_chaque_mois, false) = false)
+     or (e.type = 'Variable' and coalesce(e.recurrente, false) = false)
+),
+snap as (
+  select se.enveloppe_id, se.nom, se.type, se.depense, s.user_id,
+         make_date(s.annee, s.mois + 1, 1) as mois_snap
+  from public.snapshot_enveloppes se
+  join public.snapshots_mois s on s.id = se.snapshot_mois_id
+),
+classe as (
+  select l.user_id, l.mois_snap, l.nom, l.type, l.depense,
+         c.mois_cat, propre.depense as depense_mois_propre,
+         case
+           when l.type = 'Fixe' and l.depense > 0 and l.depense = propre.depense then 'fixe_recomptee'
+           when l.type = 'Variable' and l.depense = 0 then 'variable_fantome_0'
+           else 'autre_a_verifier'
+         end as cas
+  from snap l
+  join cat c on c.id = l.enveloppe_id
+  join public.profils p on p.user_id = l.user_id
+  left join snap propre on propre.enveloppe_id = l.enveloppe_id and propre.mois_snap = c.mois_cat
+  where coalesce(p.is_guest, false) = false
+    and c.mois_cat is not null
+    and l.mois_snap > c.mois_cat
+)
+select * from classe
+where cas in ('fixe_recomptee', 'variable_fantome_0')
+order by user_id, mois_snap, nom;
+
+-- Diagnostic P086 v2 — agrégé (évite la limite de 100 lignes) : même CTE
+-- `cat` / `snap` / `classe` que ci-dessus, puis :
+-- select cas, count(*) as lignes, count(distinct user_id) as comptes,
+--        sum(depense) as montant_total
+-- from classe group by cas order by cas;
+```
 
 ### P087 — 🟠 Modifier, ajouter, supprimer une dépense d'un mois passé (2026-11-10)
 
@@ -3868,6 +3927,24 @@ order by s.user_id, s.annee, s.mois;
 - **Limite** : un téléphone resté en ancienne version garde l'affichage
   asymétrique d'avant P080 jusqu'à sa mise à jour.
 - **Statut** : **FAIT (2026-11-10)**, migration à exécuter.
+
+### Note RLS — noms de policies : production ≠ dépôt (2026-11-10)
+
+- **Constat** (`pg_policies`, relevé par Maëlys) : en production,
+  `transactions` porte une policy `ALL` nommée « Transactions : accès à ses
+  propres données » (`auth.uid() = user_id` en `qual` et `with_check`), plus
+  `transactions_select_espace_partage`. Les quatre policies
+  `transactions_*_own` de `20260825120000_rls_policies.sql` n'existent pas
+  en production : la policy de production a été créée depuis le dashboard
+  et n'apparaît dans aucune migration du dépôt.
+- **Sécurité** : équivalente (même condition sur toutes les opérations).
+  L'UPDATE de `modifierTransaction` sans filtre `user_id` (corrigé en P087)
+  n'était donc pas une faille réelle.
+- **Décision** : aucune modification en base. Les migrations historiques
+  ne sont pas réécrites. Si elles étaient rejouées, elles ajouteraient des
+  policies `*_own` de même condition, sans effet sur les droits. D'autres
+  tables peuvent avoir le même écart. Pour comparer, lancer
+  `select tablename, policyname, cmd from pg_policies where schemaname = 'public' order by 1, 2;`.
 
 ### P089 — 🟠 Report du mois précédent après correction de ce mois (2026-11-10)
 
