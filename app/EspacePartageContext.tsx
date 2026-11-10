@@ -205,6 +205,15 @@ export function EspacePartageProvider({
   const [chargementPartenaire, setChargementPartenaire] = useState(false);
   const [modeBalance, setModeBalance] = useState<ModeBalance>("50_50");
   const [ratioPersonnalise, setRatioPersonnalise] = useState(0.5);
+  // RÈGLE À NE JAMAIS CASSER — SENS DE ratio_personnalise (P080,
+  // 2026-11-10) : la valeur stockée sur espaces_partages est UNIQUE pour le
+  // couple = part attendue du membre NON propriétaire (l'invité). Le state
+  // `ratioPersonnalise` exposé aux écrans reste "part attendue de MON
+  // partenaire" : le propriétaire lit la valeur telle quelle, l'invité lit
+  // 1 - valeur (et réécrit 1 - sa saisie). Avant, chacun lisait la valeur
+  // brute comme "part de mon partenaire" → les deux téléphones affichaient
+  // des balances opposées en mode personnalisé.
+  const jeSuisProprietaireRef = useRef(true);
   const [espaceVientDEtreDissous, setEspaceVientDEtreDissous] = useState(false);
   const acquitterDissolutionEspace = useCallback(() => {
     setEspaceVientDEtreDissous(false);
@@ -285,7 +294,14 @@ export function EspacePartageProvider({
             : null,
         );
         setModeBalance(etat.modeBalance);
-        setRatioPersonnalise(etat.ratioPersonnalise);
+        jeSuisProprietaireRef.current =
+          etat.membres.find((m) => m.userId === userId)?.role ===
+          "proprietaire";
+        setRatioPersonnalise(
+          jeSuisProprietaireRef.current
+            ? etat.ratioPersonnalise
+            : 1 - etat.ratioPersonnalise,
+        );
       })
       .catch(() => {
         // getMembreEspace() ne throw déjà jamais (cf. RÈGLE dans
@@ -358,7 +374,14 @@ export function EspacePartageProvider({
           : null,
       );
       setModeBalance(etat.modeBalance);
-      setRatioPersonnalise(etat.ratioPersonnalise);
+      jeSuisProprietaireRef.current =
+        etat.membres.find((m) => m.userId === userId)?.role ===
+        "proprietaire";
+      setRatioPersonnalise(
+        jeSuisProprietaireRef.current
+          ? etat.ratioPersonnalise
+          : 1 - etat.ratioPersonnalise,
+      );
     } catch (e) {
       // getMembreEspace() ne throw déjà jamais (cf. RÈGLE dans
       // utils/espacePartage.ts) — filet de sécurité pur.
@@ -484,7 +507,10 @@ export function EspacePartageProvider({
   // l'UI afficher un mode différent de ce qui est réellement enregistré.
   const changerModeBalance = useCallback(
     async (mode: ModeBalance, ratio: number) => {
-      const ok = await modifierModeBalanceEspace(mode, ratio);
+      const ok = await modifierModeBalanceEspace(
+        mode,
+        jeSuisProprietaireRef.current ? ratio : 1 - ratio,
+      );
       if (ok) {
         setModeBalance(mode);
         setRatioPersonnalise(ratio);

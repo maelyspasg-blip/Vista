@@ -3632,6 +3632,31 @@ Gabarit :
   de confidentialité, et l'équivalent dans la Data safety du Play Store.
 - **Statut** : **FAIT (2026-10-17)**, build à refaire.
 
+### P080 — 🔴 « Commun » faux dans Stats couple + ratio personnalisé inversé (2026-11-10)
+
+- **Constat** : dans Stats, le commun ne comptait que le loyer, alors
+  qu'Aperçu affichait aussi les courses et les autres catégories communes.
+- **Cause** : deux règles différentes. Le badge d'Aperçu
+  (`fusionnerCategoriesParNom`) dit « Commun » si le nom existe des deux
+  côtés OU si la catégorie est marquée `partage`. Stats
+  (`contributionsCommunes`) ne retenait que la fusion par nom, et le
+  Graphique 3 exigeait en plus que les deux aient dépensé. Le type
+  Fixe/Variable n'était pas en cause.
+- **Ratio personnalisé** : `ratio_personnalise`, unique pour le couple,
+  était lu par chaque téléphone comme « part de MON partenaire ». Les deux
+  comptes affichaient donc des balances opposées. Les modes 50/50 et
+  proportionnel étaient déjà symétriques.
+- **Correction** : une seule règle, `estCleCommune` + `calculerCommun`
+  (`utils/espacePartage.ts`), utilisée par le badge d'Aperçu/Budget, la
+  balance, les Graphiques 2 et 3, le Flux et le score. La valeur stockée
+  devient « part du membre invité » : `EspacePartageContext` la convertit
+  à la lecture et à l'écriture. Pas de migration.
+- **À noter** : un ratio personnalisé enregistré avant ce correctif par le
+  membre invité est maintenant lu à l'envers. Il suffit de le régler à
+  nouveau une fois.
+- **Tests** : `__tests__/calculerCommun.test.ts`.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ## 3. Vision individuelle — parcours principaux
 
 ### 3.1 Aperçu (`app/(tabs)/index.tsx`)

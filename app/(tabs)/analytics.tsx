@@ -85,6 +85,7 @@ import { TiroirStats } from "../TiroirStats";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
 import {
+  calculerCommun,
   chargerRemboursementsMois,
   EnveloppePartenaire,
   marquerRembourse,
@@ -1748,60 +1749,30 @@ export default function Analytics() {
   const depensesCombinees = totalDepensesMoiMois + totalDepensesPartenaireMois;
 
   // RÈGLE À NE JAMAIS CASSER — BASE DE LA BALANCE (Graphique 4) : "COMMUN"
-  // SE DÉCIDE PAR FUSION DE NOM (les deux comptes ont une catégorie du même
-  // nom), JAMAIS PAR enveloppe.partage : ce toggle manuel (Profil → "Gérer
-  // mes catégories partagées") est désactivé par défaut sur toute nouvelle
-  // catégorie — l'utiliser comme filtre d'ENTRÉE dans ce calcul masquait la
-  // balance en permanence pour quiconque n'était jamais allé le basculer à
-  // la main (bug confirmé, diagnostiqué via les logs [Balance] ci-dessus,
-  // retirés maintenant que la cause est identifiée). Une catégorie est
-  // "commune" si son NOM (trim+lowercase) existe des DEUX côtés ce mois-ci
-  // — symétrique par construction (contrairement à l'ancien filtre, qui ne
-  // s'appliquait qu'à mes propres catégories). Alimente contributionsCommunes
-  // (Balance + nomsCommuns, réutilisé par Graphique 2 "évolution des
-  // dépenses communes") — repartitionParPersonne (Graphique 3, cf. RÈGLE à
-  // son site de définition plus bas) applique désormais exactement la même
-  // politique, sur demande explicite, pour une cohérence totale entre les
-  // graphiques de la vue partagée.
+  // = calculerCommun (utils/espacePartage.ts, P080) — même définition que
+  // le badge "Commun" d'Aperçu/Budget : nom identique des deux côtés (fusion)
+  // OU catégorie marquée `partage` par l'un des deux. Jamais de variante
+  // locale (avant P080, ce bloc ne retenait que la fusion par nom : une
+  // catégorie marquée Commun d'un seul côté — courses… — disparaissait du
+  // total commun, seul le loyer présent des deux côtés y restait). Alimente
+  // Balance, nomsCommuns (Graphiques 2/3, Flux) et budgetCommun.
   const contributionsCommunes = (() => {
     if (vueActive !== "partage") {
       return {
         moiCommun: 0,
         partenaireCommun: 0,
         totalCommun: 0,
+        moiBudgetCommun: 0,
+        partenaireBudgetCommun: 0,
         nomsCommuns: new Set<string>(),
       };
     }
-    const cleNom = (nom: string) => nom.trim().toLowerCase();
-    const mesEnveloppesActives = objStore.enveloppes.filter(
-      (e) =>
-        e.type !== "Entrée" &&
-        estCategorieActiveCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL),
+    return calculerCommun(
+      objStore.enveloppes,
+      enveloppesPartenaireStats,
+      ANNEE_ACTUELLE,
+      MOIS_ACTUEL,
     );
-    const enveloppesPartenaireActives = enveloppesPartenaireStats.filter(
-      (e) =>
-        e.type !== "Entrée" &&
-        estCategorieActiveCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL),
-    );
-    const nomsMoi = new Set(mesEnveloppesActives.map((e) => cleNom(e.nom)));
-    const nomsPartenaire = new Set(
-      enveloppesPartenaireActives.map((e) => cleNom(e.nom)),
-    );
-    const nomsCommuns = new Set(
-      [...nomsMoi].filter((nom) => nomsPartenaire.has(nom)),
-    );
-    const moiCommun = mesEnveloppesActives
-      .filter((e) => nomsCommuns.has(cleNom(e.nom)))
-      .reduce((acc, e) => acc + e.depense, 0);
-    const partenaireCommun = enveloppesPartenaireActives
-      .filter((e) => nomsCommuns.has(cleNom(e.nom)))
-      .reduce((acc, e) => acc + e.depense, 0);
-    return {
-      moiCommun,
-      partenaireCommun,
-      totalCommun: moiCommun + partenaireCommun,
-      nomsCommuns,
-    };
   })();
 
   // "Répartition" empilée par personne — regroupée par NOM de catégorie
@@ -1886,9 +1857,12 @@ export default function Analytics() {
         ligne.total += e.depense;
         parNom.set(cle, ligne);
       });
-    return Array.from(parNom.values())
-      .map((ligne) =>
-        ligne.moi > 0 && ligne.partenaire > 0
+    // P080 : "Commun" = contributionsCommunes.nomsCommuns (calculerCommun),
+    // jamais "les deux ont dépensé" — sinon une catégorie marquée Commun
+    // d'un seul côté restait en "Moi"/"[Prénom]" ici.
+    return Array.from(parNom.entries())
+      .map(([cle, ligne]) =>
+        contributionsCommunes.nomsCommuns.has(cle)
           ? { ...ligne, commun: ligne.moi + ligne.partenaire, moi: 0, partenaire: 0 }
           : ligne,
       )
@@ -2995,31 +2969,14 @@ export default function Analytics() {
   // n'ont pas de sens à cette échelle.
   //
   // budgetCommun : même ensemble de catégories que contributionsCommunes
-  // (fusion par nom ce mois-ci), mais leur BUDGET plutôt que leur dépense —
+  // (calculerCommun, ce mois-ci), mais leur BUDGET plutôt que leur dépense —
   // alimente scoreDepensesCommunes via scoreBudget (utils/score.ts), même
   // formule que le critère individuel "budget".
-  const budgetCommun = (() => {
-    if (vueActive !== "partage" || !estDansUnEspace) return 0;
-    const cleNom = (nom: string) => nom.trim().toLowerCase();
-    const noms = contributionsCommunes.nomsCommuns;
-    const budgetMoi = objStore.enveloppes
-      .filter(
-        (e) =>
-          e.type !== "Entrée" &&
-          estCategorieActiveCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL) &&
-          noms.has(cleNom(e.nom)),
-      )
-      .reduce((acc, e) => acc + e.budget, 0);
-    const budgetPartenaire = enveloppesPartenaireStats
-      .filter(
-        (e) =>
-          e.type !== "Entrée" &&
-          estCategorieActiveCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL) &&
-          noms.has(cleNom(e.nom)),
-      )
-      .reduce((acc, e) => acc + e.budget, 0);
-    return budgetMoi + budgetPartenaire;
-  })();
+  const budgetCommun =
+    vueActive !== "partage" || !estDansUnEspace
+      ? 0
+      : contributionsCommunes.moiBudgetCommun +
+        contributionsCommunes.partenaireBudgetCommun;
   // Épargne commune : taux d'épargne consolidé (tauxEpargne ci-dessus) mis à
   // l'échelle 0-100 — 20% de taux d'épargne (repère courant de bonne santé
   // financière) atteint déjà 100 pts. Calibrage assumé, distinct de la
@@ -3707,7 +3664,8 @@ export default function Analytics() {
         );
         return [...parId.values()].map((n) => {
           const badge =
-            nomsMoi.has(n.id) && nomsPartenaire.has(n.id)
+            (nomsMoi.has(n.id) && nomsPartenaire.has(n.id)) ||
+            contributionsCommunes.nomsCommuns.has(n.label.trim().toLowerCase())
               ? "Commun"
               : nomsPartenaire.has(n.id)
                 ? membrePartenaire?.prenom || "Partenaire"

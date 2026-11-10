@@ -838,17 +838,19 @@ export function fusionnerCategoriesParNom(
 
   return Array.from(parNom.entries()).map(([cle, acc]) => {
     const fusionnee = !!acc.moiEnveloppe && acc.depuisPartenaire;
-    const badge =
-      fusionnee || (!!acc.moiEnveloppe && acc.moiPartage)
-        ? { texte: "Commun", couleur: "#1D9E75" }
-        : acc.moiEnveloppe
-          ? { texte: "Moi", couleur: couleurMoi }
-          : acc.partenairePartage
-            ? { texte: "Commun", couleur: "#1D9E75" }
-            : {
-                texte: prenomPartenaire || "Partenaire",
-                couleur: couleurPartenaire,
-              };
+    const badge = estCleCommune({
+      chezMoi: !!acc.moiEnveloppe,
+      chezPartenaire: acc.depuisPartenaire,
+      moiPartage: acc.moiPartage,
+      partenairePartage: acc.partenairePartage,
+    })
+      ? { texte: "Commun", couleur: "#1D9E75" }
+      : acc.moiEnveloppe
+        ? { texte: "Moi", couleur: couleurMoi }
+        : {
+            texte: prenomPartenaire || "Partenaire",
+            couleur: couleurPartenaire,
+          };
 
     // "Moi seul" : objet réel préservé tel quel (id authentique) — l'édition
     // reste désactivée en vue Partagée de toute façon (cf. RÈGLE
@@ -896,6 +898,87 @@ export function fusionnerCategoriesParNom(
       badge,
     };
   });
+}
+
+// RÈGLE À NE JAMAIS CASSER — DÉFINITION UNIQUE DU "COMMUN" (P080,
+// 2026-11-10) : une catégorie (clé de nom trim+lowercase) est commune si
+// elle existe sous le même nom des deux côtés (fusion) OU si l'un des deux
+// l'a marquée `partage` — jamais selon son type Fixe/Variable. Utilisée par
+// le badge d'Aperçu/Budget (fusionnerCategoriesParNom) ET par tous les
+// calculs de Stats couple (calculerCommun) : avant, Stats ne retenait que la
+// fusion par nom et ignorait le flag — une catégorie "Courses" marquée
+// Commun d'un seul côté était badgée Commun dans Aperçu mais absente du
+// total commun/de la balance de Stats (seul le loyer, présent des deux
+// côtés, y apparaissait). Ne jamais réécrire une variante locale.
+export function estCleCommune(p: {
+  chezMoi: boolean;
+  chezPartenaire: boolean;
+  moiPartage: boolean;
+  partenairePartage: boolean;
+}): boolean {
+  if (p.chezMoi && p.chezPartenaire) return true;
+  if (p.chezMoi) return p.moiPartage;
+  return p.chezPartenaire && p.partenairePartage;
+}
+
+export type ResultatCommun = {
+  moiCommun: number;
+  partenaireCommun: number;
+  totalCommun: number;
+  moiBudgetCommun: number;
+  partenaireBudgetCommun: number;
+  // Clés de nom (trim+lowercase) des catégories communes ce mois-ci.
+  nomsCommuns: Set<string>;
+};
+
+// Dépenses (jamais les Entrées) des catégories actives ce mois-ci, cf.
+// estCleCommune ci-dessus.
+export function calculerCommun(
+  mesEnveloppes: Enveloppe[],
+  enveloppesPartenaire: EnveloppePartenaire[],
+  annee: number,
+  mois: number,
+): ResultatCommun {
+  const cleNom = (nom: string) => nom.trim().toLowerCase();
+  const miennes = mesEnveloppes.filter(
+    (e) => e.type !== "Entrée" && estCategorieActiveCeMois(e, annee, mois),
+  );
+  const siennes = enveloppesPartenaire.filter(
+    (e) => e.type !== "Entrée" && estCategorieActiveCeMois(e, annee, mois),
+  );
+  const cles = new Set([
+    ...miennes.map((e) => cleNom(e.nom)),
+    ...siennes.map((e) => cleNom(e.nom)),
+  ]);
+  const nomsCommuns = new Set(
+    [...cles].filter((cle) => {
+      const moi = miennes.filter((e) => cleNom(e.nom) === cle);
+      const lui = siennes.filter((e) => cleNom(e.nom) === cle);
+      return estCleCommune({
+        chezMoi: moi.length > 0,
+        chezPartenaire: lui.length > 0,
+        moiPartage: moi.some((e) => !!e.partage),
+        partenairePartage: lui.some((e) => !!e.partage),
+      });
+    }),
+  );
+  const somme = (
+    liste: { nom: string; depense: number; budget: number }[],
+    champ: "depense" | "budget",
+  ) =>
+    liste
+      .filter((e) => nomsCommuns.has(cleNom(e.nom)))
+      .reduce((acc, e) => acc + e[champ], 0);
+  const moiCommun = somme(miennes, "depense");
+  const partenaireCommun = somme(siennes, "depense");
+  return {
+    moiCommun,
+    partenaireCommun,
+    totalCommun: moiCommun + partenaireCommun,
+    moiBudgetCommun: somme(miennes, "budget"),
+    partenaireBudgetCommun: somme(siennes, "budget"),
+    nomsCommuns,
+  };
 }
 
 // RÈGLE : type volontairement DISTINCT d'Evenement (app/store.ts) — mêmes
