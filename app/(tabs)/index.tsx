@@ -1233,11 +1233,16 @@ export default function Dashboard() {
       // `!e.supprimeeLe` exclut les catégories masquées, cf. RÈGLE
       // identique dans app/store.ts::ajouterEnveloppe.
       const nomNormalise = nouveauNom.toLowerCase();
+      const maintenantControle = new Date();
       const collision = enveloppes.some(
         (e) =>
-          !e.supprimeeLe &&
           e.id !== enveloppeEnEdition.id &&
-          e.nom.trim().toLowerCase() === nomNormalise,
+          e.nom.trim().toLowerCase() === nomNormalise &&
+          nomReservePar(
+            e,
+            maintenantControle.getFullYear(),
+            maintenantControle.getMonth(),
+          ),
       );
       if (collision) {
         signalerErreurSync("Ce nom de catégorie existe déjà.");

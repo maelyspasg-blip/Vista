@@ -51,16 +51,27 @@ describe("nomReservePar", () => {
     expect(nomReservePar(e, ANNEE, MOIS)).toBe(true);
   });
 
-  it("une Variable ponctuelle d'un mois passé réserve toujours son nom", () => {
-    // Liens par nom (événements financiers, renommage, Planning) : la
-    // libérer exposerait la depense d'une ligne archivée.
-    const e = enveloppe({ moisComptage: "2026-08-01" });
+  // P083 (2026-11-10) : une catégorie temporaire expirée libère son nom —
+  // les liens par nom ne visent plus que la catégorie titulaire
+  // (app/store.ts::estTitulaireDuNom).
+  it("une Variable ponctuelle d'un mois passé libère son nom", () => {
+    const e = enveloppe({ nom: "Shopping", moisComptage: "2026-09-01" });
+    expect(nomReservePar(e, ANNEE, MOIS)).toBe(false);
+  });
+
+  it("une Variable ponctuelle du mois en cours réserve son nom", () => {
+    const e = enveloppe({ nom: "Shopping", moisComptage: "2026-10-01" });
     expect(nomReservePar(e, ANNEE, MOIS)).toBe(true);
   });
 
-  it("une Fixe ponctuelle d'un mois passé réserve toujours son nom", () => {
-    const e = enveloppe({ type: "Fixe", dateFixe: "2026-07-10" });
+  it("une Variable ponctuelle sans mois connu réserve son nom par prudence", () => {
+    const e = enveloppe({ nom: "Shopping" });
     expect(nomReservePar(e, ANNEE, MOIS)).toBe(true);
+  });
+
+  it("une Fixe ponctuelle d'un mois passé libère son nom", () => {
+    const e = enveloppe({ type: "Fixe", dateFixe: "2026-07-10" });
+    expect(nomReservePar(e, ANNEE, MOIS)).toBe(false);
   });
 
   it("une Entrée d'un mois futur réserve son nom", () => {

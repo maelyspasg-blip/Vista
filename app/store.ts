@@ -542,7 +542,9 @@ function nomReserveParInterne(
   mois: number,
 ): boolean {
   if (env.supprimeeLe) return false;
-  if (env.type !== "Entrée") return true;
+  if (env.type === "Fixe" ? !!env.repeteChaqueMois : env.type === "Variable" && !!env.recurrente) {
+    return true;
+  }
   let moisCategorie = env.moisComptage;
   if (!moisCategorie && env.dateFixe) {
     const d = parseDateFixeLocale(env.dateFixe);
@@ -551,6 +553,19 @@ function nomReserveParInterne(
   if (!moisCategorie) return true;
   const moisISO = `${annee}-${String(mois + 1).padStart(2, "0")}-01`;
   return moisCategorie >= moisISO;
+}
+
+// RÈGLE À NE JAMAIS CASSER (P083, 2026-11-10) : un lien PAR NOM
+// (événement Planning `categorieLiee`, forecast) ne vise que la catégorie
+// qui DÉTIENT ce nom aujourd'hui (nomReserveParInterne) — jamais une
+// homonyme supprimée ou ponctuelle expirée, dont la `depense` ne doit plus
+// bouger. Le contrôle de doublon garantit qu'il y en a au plus une.
+function estTitulaireDuNom(env: Enveloppe, nom: string): boolean {
+  const maintenant = new Date();
+  return (
+    env.nom === nom &&
+    nomReserveParInterne(env, maintenant.getFullYear(), maintenant.getMonth())
+  );
 }
 
 export function signalerErreurSync(message: string) {
@@ -2577,11 +2592,13 @@ function verifierEvenementsFinanciersInterne() {
   let enveloppesMaj = etat.enveloppes;
   const idsReellementAppliques = new Set<string>();
   aAppliquer.forEach((e) => {
-    const matchExiste = enveloppesMaj.some((env) => env.nom === e.categorieLiee);
+    const matchExiste = enveloppesMaj.some((env) =>
+      estTitulaireDuNom(env, e.categorieLiee!),
+    );
     if (!matchExiste) return;
     idsReellementAppliques.add(e.id);
     enveloppesMaj = enveloppesMaj.map((env) =>
-      env.nom === e.categorieLiee
+      estTitulaireDuNom(env, e.categorieLiee!)
         ? { ...env, depense: env.depense + (e.montant ?? 0) }
         : env,
     );
@@ -2634,7 +2651,7 @@ function verifierEvenementsFinanciersInterne() {
 // mécanisme de rattrapage rétroactif.
 function ajusterForecastEvenementsFinanciers(nomCategorie: string) {
   const enveloppe = etat.enveloppes.find(
-    (e) => e.nom === nomCategorie && e.type === "Variable",
+    (e) => estTitulaireDuNom(e, nomCategorie) && e.type === "Variable",
   );
   if (!enveloppe) return;
 
@@ -3823,11 +3840,16 @@ export function useObjectifs() {
       // `!e.supprimeeLe` exclut les catégories masquées, cf. RÈGLE
       // identique sur ajouterEnveloppe juste au-dessus.
       const nomNormalise = nom.trim().toLowerCase();
+      const maintenantControle = new Date();
       const collision = etat.enveloppes.some(
         (e) =>
-          !e.supprimeeLe &&
           e.nom !== ancienNom &&
-          e.nom.trim().toLowerCase() === nomNormalise,
+          e.nom.trim().toLowerCase() === nomNormalise &&
+          nomReserveParInterne(
+            e,
+            maintenantControle.getFullYear(),
+            maintenantControle.getMonth(),
+          ),
       );
       if (collision) {
         signalerErreurSync("Ce nom de catégorie existe déjà.");
@@ -4360,7 +4382,7 @@ export function useObjectifs() {
         ev.categorieLiee !== "Aucune"
       ) {
         const enveloppesMaj = etat.enveloppes.map((e) =>
-          e.nom === ev.categorieLiee
+          estTitulaireDuNom(e, ev.categorieLiee!)
             ? { ...e, depense: Math.max(0, e.depense - ev.montant!) }
             : e,
         );
@@ -4480,7 +4502,7 @@ export function useObjectifs() {
           ancien.categorieLiee !== "Aucune"
         ) {
           const enveloppesMaj = etat.enveloppes.map((env) =>
-            env.nom === ancien.categorieLiee
+            estTitulaireDuNom(env, ancien.categorieLiee!)
               ? { ...env, depense: Math.max(0, env.depense - ancien.montant!) }
               : env,
           );

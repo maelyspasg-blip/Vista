@@ -3701,6 +3701,37 @@ Gabarit :
     Entrée.
 - **Statut** : **FAIT (2026-11-10)**.
 
+### P083 — 🟠 Impossible de recréer une catégorie temporaire du même nom (2026-11-10)
+
+- **Constat** : une « Shopping » temporaire d'octobre empêchait de créer
+  une « Shopping » en novembre (« Ce nom de catégorie existe déjà »).
+- **Cause** : la règle `nomReservePar` (2026-10-09) ne libérait le nom que
+  pour une catégorie supprimée ou une Entrée passée. Une Variable ou une
+  Fixe ponctuelle expirée le réservait pour toujours, parce que plusieurs
+  traitements reliaient les catégories **par nom** à toutes les lignes
+  homonymes (crédit/débit des événements Planning, forecast). Ces
+  traitements touchaient d'ailleurs déjà les homonymes **supprimées** :
+  bug latent, corrigé au passage.
+- **Correction** :
+  - `nomReservePar` et sa copie `nomReserveParInterne` : une catégorie
+    ponctuelle d'un mois entièrement passé libère son nom ; une catégorie
+    permanente le réserve toujours ;
+  - nouveau `estTitulaireDuNom` (store) : `verifierEvenementsFinanciers`,
+    `supprimerEvenement`, `modifierEvenement` et
+    `ajusterForecastEvenementsFinanciers` ne visent plus que la catégorie
+    qui détient le nom aujourd'hui ;
+  - même contrôle pour le renommage (modale d'Aperçu,
+    `renommerCategoriePartout`).
+- **Espace partagé** : la fusion par nom (`fusionnerCategoriesParNom`,
+  `calculerCommun`) ne lit que les catégories actives du mois. L'ancienne
+  homonyme expirée n'y entre pas, donc rien ne change.
+- **Limite connue** : `renommerCategoriePartout` renomme toutes les lignes
+  et tous les snapshots portant l'ancien nom. Renommer la nouvelle
+  « Shopping » renomme donc aussi l'historique de l'ancienne. C'était déjà
+  le cas avec les homonymes supprimées.
+- **Tests** : `__tests__/nomReservePar.test.ts` mis à jour.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ## 3. Vision individuelle — parcours principaux
 
 ### 3.1 Aperçu (`app/(tabs)/index.tsx`)

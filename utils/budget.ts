@@ -338,18 +338,18 @@ export function revenusDuMoisHero(
 
 // RÈGLE À NE JAMAIS CASSER — GARDE-FOU ANTI-DOUBLON DE NOM (2026-10-09,
 // cf. P021/P027/P033 et objStore.ajouterEnveloppe) : une catégorie existante
-// "réserve" son nom SAUF si elle est supprimée, ou si c'est une ENTRÉE
-// rattachée à un mois entièrement PASSÉ (les lignes "Salaire" des mois
-// précédents laissées par chaque reconduction mensuelle — le bug réel).
-// Une Variable/Fixe non supprimée réserve TOUJOURS son nom, même ponctuelle
-// et passée : plusieurs traitements relient les catégories PAR NOM sans
-// filtre de mois (verifierEvenementsFinanciersInterne et la suppression
-// d'événement ajoutent/retirent un montant à TOUTES les lignes du même
-// nom, ajusterForecastEvenementsFinanciers prend le premier `find`,
-// renommerCategoriePartout réécrit les snapshots, dédup Fixe de Planning) —
-// les y exposer modifierait la `depense` d'une ligne archivée (trouvé en
-// revue le 2026-10-09). Une Entrée d'un mois FUTUR reste réservée ; mois
-// inconnu → réservé par prudence. COPIE CONFORME dans app/store.ts
+// "réserve" son nom SAUF si elle est supprimée, ou si elle est PONCTUELLE
+// et rattachée à un mois entièrement PASSÉ — Entrée d'un mois précédent
+// (lignes "Salaire" laissées par la reconduction), et depuis P083
+// (2026-11-10) Variable non récurrente / Fixe non répétée expirée : une
+// "Shopping" temporaire d'octobre ne bloque plus une nouvelle "Shopping" en
+// novembre. Une catégorie PERMANENTE (Variable récurrente, Fixe répétée)
+// réserve toujours son nom. Les traitements qui relient les catégories PAR
+// NOM (événements Planning crédités/débités, forecast) ne visent plus que la
+// catégorie qui DÉTIENT le nom (app/store.ts::estTitulaireDuNom) — c'est ce
+// qui rend la libération sûre (avant P083, ils touchaient toutes les lignes
+// du même nom, y compris supprimées). Mois futur → réservé ; mois inconnu
+// → réservé par prudence. COPIE CONFORME dans app/store.ts
 // (nomReserveParInterne) : toute modification doit être reportée là-bas.
 export function nomReservePar(
   env: Enveloppe,
@@ -357,7 +357,9 @@ export function nomReservePar(
   mois: number,
 ): boolean {
   if (env.supprimeeLe) return false;
-  if (env.type !== "Entrée") return true;
+  if (env.type === "Fixe" ? !!env.repeteChaqueMois : env.type === "Variable" && !!env.recurrente) {
+    return true;
+  }
   const moisCategorie = moisComptageEffectif(env);
   if (!moisCategorie) return true;
   const moisISO = `${annee}-${String(mois + 1).padStart(2, "0")}-01`;
