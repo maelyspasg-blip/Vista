@@ -3928,6 +3928,54 @@ order by user_id, mois_snap, nom;
   asymétrique d'avant P080 jusqu'à sa mise à jour.
 - **Statut** : **FAIT (2026-11-10)**, migration à exécuter.
 
+### P090 — 🟠/🔵 Notifications couple : textes validés (LOT 3, 2026-11-10)
+
+- **État des lieux** : les deux notifications existaient déjà. Arrivée
+  dans l'espace (P074) et événement commun (2026-09-13, à la création et
+  au passage personnel → commun). Un seul chemin d'envoi
+  (`envoyerPushPartenaire`), toujours vers le membre non auteur, token lu
+  via la RPC `push_token_partenaire`.
+- **Option A retenue** (envoi par l'app, sans migration ni Edge Function).
+  Nouveaux textes :
+  - « Louis a rejoint ton espace partagé » (sans emoji), aussi pour
+    l'alerte in-app ;
+  - « Louis a ajouté "Week-end Lyon" le 14 novembre » (une phrase en
+    titre, date sans heure).
+- **Statut** : **FAIT (2026-11-10)**.
+
+### P091 — 🔴 Crédit d'un événement Planning sur une catégorie Variable effacé au lancement suivant (2026-11-10, NON CORRIGÉ)
+
+- **Constat (lecture de code)** : `verifierEvenementsFinanciersInterne`
+  ajoute le montant d'un événement financier au `depense` de la catégorie
+  liée (par nom), sans créer de transaction, puis marque l'événement
+  `montant_applique = true`. Or `verifierIntegriteDepensesInterne`, lancée
+  au démarrage et au retour au premier plan depuis le 2026-09-01,
+  recalcule le `depense` de **toutes** les Variables à partir des seules
+  transactions du mois. Elle efface donc ce crédit (journal
+  `correction_integrite_depense`), et l'événement, marqué appliqué, ne
+  sera plus jamais recompté. La réconciliation P034 à l'archivage fait
+  pareil.
+- **Lien avec « Loisir » (Louis)** : 20 € dans le snapshot d'août sans
+  aucune transaction en août. Explication la plus probable : un événement
+  financier lié à « Loisir » a crédité 20 € en août. La vérification
+  d'intégrité n'existant pas encore, le montant a survécu jusqu'à
+  l'archivage d'août (vers le 1er septembre). À confirmer par la requête
+  sur `evenements`.
+- **Correction** : à décider avec Maëlys (question de fonctionnement).
+- **Statut** : **OUVERT**.
+
+### Analyse « Loisir » (Louis, `af94ba34…`) — `mois_comptage` en septembre
+
+- Catégorie créée le 2026-07-31 à 23:39, heure de Paris. La gestion de
+  `mois_comptage` à la création des Variables arrive le 2026-08-01 (commit
+  `b4e45b5`) : la catégorie a donc été créée **sans** `mois_comptage`.
+- Deux chemins, et seulement deux, remplissent un `mois_comptage` **vide**
+  avec le mois courant :
+  - la migration `20260801100000_backfill_mois_comptage_variable.sql`
+    (`date_trunc('month', now())` au moment de son exécution manuelle) ;
+  - la modale d'édition d'Aperçu (`!e.moisComptage` → mois courant).
+  Aucun chemin ne réécrit un `mois_comptage` déjà renseigné. Pas de bug
+  actif : c'est un reliquat de données antérieures à la fonctionnalité.
 ### Note RLS — noms de policies : production ≠ dépôt (2026-11-10)
 
 - **Constat** (`pg_policies`, relevé par Maëlys) : en production,

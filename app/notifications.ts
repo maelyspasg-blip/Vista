@@ -103,25 +103,14 @@ export async function effacerPushToken(): Promise<void> {
   ]);
 }
 
-// RÈGLE : jour+mois sans année, même formatage que la bannière in-app
-// équivalente (app/(tabs)/planning.tsx, "vous a ajouté à un événement") —
-// notification proche dans le temps, jamais recalculé différemment.
-// DIFFÉRENCE ASSUMÉE avec cette bannière : elle affiche toujours l'heure
-// même pour un événement "toute la journée" (ev.heure vaut alors une valeur
-// par défaut sans grande signification) ; ici, l'heure est omise dans ce
-// cas précis (demande explicite du 2026-09-13, "[date] à [heure]" OU
-// "[date]" si toute la journée) — pas une parité totale avec la bannière,
-// seulement le format jour+mois.
-function formaterDateNotifPush(
-  evenement: Pick<Evenement, "date" | "heure" | "touteLaJournee">,
-): string {
-  const dateFormatee = parseDateFixeLocale(evenement.date).toLocaleDateString(
-    "fr-FR",
-    { day: "numeric", month: "long" },
-  );
-  return evenement.touteLaJournee
-    ? dateFormatee
-    : `${dateFormatee} à ${evenement.heure}`;
+// RÈGLE : jour+mois sans année ni heure (textes validés par Maëlys le
+// 2026-11-10, P090 : « Louis a ajouté "Week-end Lyon" le 14 novembre ») —
+// remplace l'ancien format "[date] à [heure]" du 2026-09-13.
+function formaterDateNotifPush(evenement: Pick<Evenement, "date">): string {
+  return parseDateFixeLocale(evenement.date).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "long",
+  });
 }
 
 // RÈGLE À NE JAMAIS CASSER — JAMAIS DE LECTURE DIRECTE profils.push_token
@@ -169,10 +158,10 @@ export async function envoyerNotificationEvenementCommun(
   prenomMoi: string,
   monUserId: string,
 ): Promise<void> {
+  // P090 (2026-11-10) : texte validé par Maëlys — une seule phrase, en
+  // titre. Même texte à la création et au passage personnel → commun.
   await envoyerPushPartenaire(monUserId, {
-    // Libellé demandé le 2026-10-11 (tutoiement, comme le reste de l'app).
-    title: `${prenomMoi.trim() || "Ton partenaire"} t'a invité à un événement`,
-    body: `${evenement.nom} · ${formaterDateNotifPush(evenement)}`,
+    title: `${prenomMoi.trim() || "Ton partenaire"} a ajouté "${evenement.nom}" le ${formaterDateNotifPush(evenement)}`,
     data: { type: "evenement_commun", date: evenement.date },
   });
 }
@@ -186,7 +175,8 @@ export async function envoyerNotificationJonctionEspace(
 ): Promise<void> {
   const prenom = prenomMoi.trim() || "Ton partenaire";
   await envoyerPushPartenaire(monUserId, {
-    title: `${prenom} a rejoint ton espace partagé 🎉`,
+    // P090 : texte validé par Maëlys le 2026-11-10 (tutoiement, sans emoji).
+    title: `${prenom} a rejoint ton espace partagé`,
     data: { type: TYPE_NOTIF_JONCTION_ESPACE, prenom },
   });
 }

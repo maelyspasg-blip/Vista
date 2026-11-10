@@ -432,7 +432,8 @@ export function EspacePartageProvider({
         // Tronqué : `data` vient du réseau et pourrait être falsifié par
         // quelqu'un qui connaît le token push (texte arbitraire ou géant).
         const prenom = donnees.prenom?.trim().slice(0, 50) || "Ton partenaire";
-        Alert.alert(`${prenom} vient de rejoindre ton espace partagé !`);
+        // P090 : même texte que la notification push.
+        Alert.alert(`${prenom} a rejoint ton espace partagé`);
         rafraichirEspace();
       },
     );
