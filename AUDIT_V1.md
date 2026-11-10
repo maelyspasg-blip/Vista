@@ -3672,6 +3672,35 @@ Gabarit :
   `payee` est conservé.
 - **Statut** : **FAIT (2026-11-10)**.
 
+### P082 — 🟠 Revenu affiché comme une enveloppe « 1920 € / 1920 € » (2026-11-10)
+
+- **Constat** : un salaire s'affichait comme une jauge
+  (`reçu / prévu` + barre), comme une catégorie de dépense.
+- **Causes** :
+  - les cartes d'Aperçu et de la vue partagée de Budget utilisaient le même
+    rendu pour tous les types ;
+  - la section « Entrées reçues » de Budget affichait
+    `+prévu € / prévu €`, jamais le montant réellement reçu ;
+  - la modale permettait de changer une Variable qui contient déjà des
+    dépenses en Entrée (ses dépenses devenaient un revenu « reçu »), et
+    inversement ;
+  - le store acceptait une dépense rattachée à une Entrée.
+- **Totaux de Stats** : vérifiés, toutes les sommes de dépenses (mois en
+  cours, mois archivés, partenaire) excluent déjà `type === "Entrée"`. La
+  seule fuite possible était le changement de type ci-dessus.
+- **Correction** :
+  - une Entrée s'affiche en montant simple : `+1920 €` si elle est reçue,
+    `2000 € prévus` sinon, sans barre (Aperçu, Budget en vue perso et en
+    vue partagée) ;
+  - le libellé du champ devient « Montant prévu » pour une Entrée ;
+  - nouveau champ « Montant réellement reçu » pour une Entrée déjà reçue,
+    qui écrit dans `depense` ;
+  - le changement de type dépense ↔ Entrée est refusé quand la catégorie
+    porte déjà de l'argent ou des transactions ;
+  - le store refuse `ajouterTransaction`/`modifierTransaction` vers une
+    Entrée.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ## 3. Vision individuelle — parcours principaux
 
 ### 3.1 Aperçu (`app/(tabs)/index.tsx`)

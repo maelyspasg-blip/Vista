@@ -745,6 +745,9 @@ export default function Dashboard() {
   // brut (comme budgetTemp), jamais pré-parsé ici, pour laisser l'utilisateur
   // taper librement avant la sauvegarde.
   const [montantHabituelTemp, setMontantHabituelTemp] = useState("");
+  // P082 : montant réellement reçu d'une Entrée déjà reçue (ex. 1950 € reçus
+  // pour 2000 € prévus) — écrit dans `depense`, jamais dans `budget`.
+  const [montantRecuTemp, setMontantRecuTemp] = useState("");
 
   const [modalAjoutVisible, setModalAjoutVisible] = useState(false);
   const [nouveauNom, setNouveauNom] = useState("");
@@ -1159,6 +1162,7 @@ export default function Dashboard() {
     setMontantHabituelTemp(
       env.montantHabituel !== undefined ? String(env.montantHabituel) : "",
     );
+    setMontantRecuTemp(env.depense !== 0 ? String(env.depense) : "");
     setModalEnveloppeVisible(true);
   };
 
@@ -1253,6 +1257,28 @@ export default function Dashboard() {
     // remet "reçue" au prochain passage, exactement comme à la création.
     // Date inchangée : payee conservé (avant, toute édition d'une Entrée
     // le remettait à undefined malgré un montant reçu).
+    // RÈGLE À NE JAMAIS CASSER — PAS DE BASCULE DÉPENSE ↔ ENTRÉE SUR UNE
+    // CATÉGORIE QUI PORTE DÉJÀ DE L'ARGENT (P082, 2026-11-10) : `depense`
+    // d'une Variable/Fixe (somme des dépenses) deviendrait sinon un revenu
+    // "reçu", et inversement — et ses transactions resteraient rattachées à
+    // une entrée d'argent.
+    const basculeEntree =
+      (typeTemp === "Entrée") !== (enveloppeEnEdition.type === "Entrée");
+    if (
+      basculeEntree &&
+      (enveloppeEnEdition.depense !== 0 ||
+        objStore.transactions.some(
+          (t) => t.enveloppeId === enveloppeEnEdition.id,
+        ))
+    ) {
+      Alert.alert(
+        "Type non modifiable",
+        enveloppeEnEdition.type === "Entrée"
+          ? "Cette entrée d'argent a déjà été reçue : elle ne peut pas devenir une catégorie de dépense. Crée plutôt une nouvelle catégorie."
+          : "Cette catégorie contient déjà des dépenses : elle ne peut pas devenir une entrée d'argent. Crée plutôt une nouvelle entrée d'argent.",
+      );
+      return;
+    }
     const aujourdhuiEdition = new Date();
     aujourdhuiEdition.setHours(0, 0, 0, 0);
     const entreeRepasseeAVenir =
@@ -1265,7 +1291,13 @@ export default function Dashboard() {
         e.id === enveloppeEnEdition.id
           ? {
               ...e,
-              ...(entreeRepasseeAVenir ? { depense: 0 } : {}),
+              ...(entreeRepasseeAVenir
+                ? { depense: 0 }
+                : typeTemp === "Entrée" &&
+                    e.depense !== 0 &&
+                    parseMontant(montantRecuTemp) > 0
+                  ? { depense: parseMontant(montantRecuTemp) }
+                  : {}),
               nom: nouveauNom || e.nom,
               budget: parseMontant(budgetTemp) || 0,
               couleur: couleurTemp,
@@ -1931,13 +1963,20 @@ export default function Dashboard() {
             )}
           </View>
           <Text style={[styles.envMontant, { color: env.couleur }]}>
-            {formaterMontant(env.depense)} € / {formaterMontant(env.budget)} €
+            {/* P082 : une Entrée est un montant simple (reçu, ou prévu si
+                pas encore reçu), jamais une jauge "1920 € / 1920 €". */}
+            {env.type === "Entrée"
+              ? env.depense !== 0
+                ? `+${formaterMontant(env.depense)} €`
+                : `${formaterMontant(env.budget)} € prévus`
+              : `${formaterMontant(env.depense)} € / ${formaterMontant(env.budget)} €`}
           </Text>
         </View>
         {/* RÈGLE : masquée pour une catégorie INDIVIDUELLE (non fusionnée)
             en vue partagée (demande explicite, point 4) — reste affichée
-            pour une catégorie Commune, et inchangée en vue personnelle. */}
-        {!(affichagePartage && !env.fusionnee) && (
+            pour une catégorie Commune, et inchangée en vue personnelle.
+            Jamais pour une Entrée (P082). */}
+        {env.type !== "Entrée" && !(affichagePartage && !env.fusionnee) && (
           <BarreProgression
             pourcentage={pct}
             couleur={env.couleur}
@@ -3396,7 +3435,9 @@ export default function Dashboard() {
                   </TouchableOpacity>
                 </View>
 
-                <Text style={[styles.modalLabel, { color: C.texteMuted }]}>Budget de la catégorie</Text>
+                <Text style={[styles.modalLabel, { color: C.texteMuted }]}>
+                  {typeTemp === "Entrée" ? "Montant prévu" : "Budget de la catégorie"}
+                </Text>
                 <View style={styles.modalInputRow}>
                   <TextInput
                     style={[
@@ -3415,6 +3456,37 @@ export default function Dashboard() {
                   />
                   <Text style={[styles.modalEuro, { color: C.texteMuted }]}>€</Text>
                 </View>
+
+                {typeTemp === "Entrée" &&
+                  enveloppeEnEdition?.type === "Entrée" &&
+                  enveloppeEnEdition.depense !== 0 && (
+                    <>
+                      <Text style={[styles.modalLabel, { color: C.texteMuted }]}>
+                        Montant réellement reçu
+                      </Text>
+                      <View style={styles.modalInputRow}>
+                        <TextInput
+                          style={[
+                            styles.input,
+                            {
+                              flex: 1,
+                              backgroundColor: C.fondSecondaire,
+                              color: C.texte,
+                            },
+                          ]}
+                          keyboardType="decimal-pad"
+                          value={montantRecuTemp}
+                          onChangeText={(text) =>
+                            setMontantRecuTemp(sanitizeMontantInput(text))
+                          }
+                          returnKeyType="done"
+                          inputAccessoryViewID={ACCESSORY_ID}
+                          accessibilityLabel="Montant réellement reçu"
+                        />
+                        <Text style={[styles.modalEuro, { color: C.texteMuted }]}>€</Text>
+                      </View>
+                    </>
+                  )}
 
                 <Text style={[styles.modalLabel, { color: C.texteMuted }]}>Couleur</Text>
                 <TouchableOpacity

@@ -601,16 +601,23 @@ export default function Budget() {
           </View>
           <View style={styles.envRowRight}>
             <Text style={[styles.envMontant, { color: item.couleur }]}>
-              {formaterMontant(item.depense)} € / {formaterMontant(item.budget)} €
+              {/* P082 : une Entrée est un montant simple, jamais une jauge. */}
+              {item.type === "Entrée"
+                ? item.depense !== 0
+                  ? `+${formaterMontant(item.depense)} €`
+                  : `${formaterMontant(item.budget)} € prévus`
+                : `${formaterMontant(item.depense)} € / ${formaterMontant(item.budget)} €`}
             </Text>
           </View>
         </View>
-        <BarreProgression
-          pourcentage={pct}
-          couleur={item.couleur}
-          couleurFond={C.separateur}
-          hauteur={6}
-        />
+        {item.type !== "Entrée" && (
+          <BarreProgression
+            pourcentage={pct}
+            couleur={item.couleur}
+            couleurFond={C.separateur}
+            hauteur={6}
+          />
+        )}
         {afficherContribution && (
           <TouchableOpacity
             activeOpacity={0.7}
@@ -2155,19 +2162,11 @@ export default function Budget() {
                   <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
                     {env.nom}
                   </Text>
+                  {/* P082 : montant réellement reçu (`depense`), en montant
+                      simple — jamais "+prévu € / prévu €" avec une jauge. */}
                   <Text style={[styles.envMontant, { color: env.couleur }]}>
-                    +{formaterMontant(env.budget)} € / {formaterMontant(env.budget)} €
+                    +{formaterMontant(env.depense)} €
                   </Text>
-                </View>
-                <View
-                  style={[styles.envBarBg, { backgroundColor: C.separateur }]}
-                >
-                  <View
-                    style={[
-                      styles.envBarFill,
-                      { width: "100%", backgroundColor: env.couleur },
-                    ]}
-                  />
                 </View>
               </View>
             ))}

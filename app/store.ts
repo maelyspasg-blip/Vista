@@ -4550,6 +4550,18 @@ export function useObjectifs() {
           return null;
         }
 
+        // RÈGLE À NE JAMAIS CASSER (P082) : une dépense n'est jamais
+        // rattachée à une Entrée d'argent — son montant s'ajouterait au
+        // revenu "reçu" (`depense` d'une Entrée). Les sélecteurs ne
+        // proposent déjà que des Variable ; garde ultime pour tout autre
+        // chemin (modèle d'ajout rapide dont la catégorie a changé de type…).
+        if (etat.enveloppes.find((e) => e.id === enveloppeId)?.type === "Entrée") {
+          signalerErreurSync(
+            "Une dépense ne peut pas être ajoutée à une entrée d'argent : choisis une catégorie de dépense.",
+          );
+          return null;
+        }
+
         const champs: Omit<Transaction, "id"> = {
           nom,
           montant,
@@ -4604,6 +4616,13 @@ export function useObjectifs() {
     ): Promise<boolean> => {
       const tx = etat.transactions.find((t) => t.id === id);
       if (!tx) return false;
+      // Cf. RÈGLE P082 dans ajouterTransaction.
+      if (etat.enveloppes.find((e) => e.id === enveloppeId)?.type === "Entrée") {
+        signalerErreurSync(
+          "Une dépense ne peut pas être rattachée à une entrée d'argent : choisis une catégorie de dépense.",
+        );
+        return false;
+      }
 
       const transactionsMaj = etat.transactions.map((t) =>
         t.id === id
