@@ -3732,6 +3732,33 @@ Gabarit :
 - **Tests** : `__tests__/nomReservePar.test.ts` mis à jour.
 - **Statut** : **FAIT (2026-11-10)**.
 
+### P084 — 🟠 Catégorie supprimée encore visible par son nom dans Stats (2026-11-10)
+
+- **Constat** : une catégorie supprimée restait visible sous son nom dans
+  les répartitions de Stats.
+- **Origine** : décision P052 (2026-09-18). Les dépenses d'une catégorie
+  supprimée ce mois-ci restent comptées, puisque cet argent est réellement
+  sorti. Elles apparaissaient donc aussi sous leur nom dans les
+  répartitions.
+- **Incohérence trouvée** : `getDepenseMois` (évolution, carte du mois,
+  comparaison au mois précédent), `getDepenseMoisPartenaire`,
+  `getMontantEnveloppeMois` et la répartition couple **excluaient** ces
+  dépenses, alors que le total les incluait.
+- **Décision de Maëlys (option C)** : P052 reste valable. Les montants
+  restent dans tous les totaux. Dans les répartitions du mois en cours, ils
+  sont regroupés sous « Catégories supprimées ». Les mois archivés ne
+  changent pas.
+- **Correction** (`app/(tabs)/analytics.tsx`) :
+  - les quatre fonctions ci-dessus suivent maintenant la règle du total ;
+  - `construireRepartitionSurPeriode` (donut, Flux), les séries par
+    catégorie et la répartition couple regroupent ces montants sur la ligne
+    `CLE_CATEGORIES_SUPPRIMEES` ;
+  - cette ligne ne reçoit jamais le badge « Commun » dans le Flux partagé.
+- **Limite connue** : une catégorie **commune** supprimée en cours de mois
+  sort du total commun et de la balance (`calculerCommun` ne lit que les
+  catégories actives). Elle reste comptée dans les dépenses combinées.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ## 3. Vision individuelle — parcours principaux
 
 ### 3.1 Aperçu (`app/(tabs)/index.tsx`)

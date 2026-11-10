@@ -96,6 +96,15 @@ import {
 
 const MOIS_ACTUEL = new Date().getMonth();
 const ANNEE_ACTUELLE = new Date().getFullYear();
+// RÈGLE À NE JAMAIS CASSER — "CATÉGORIES SUPPRIMÉES" (P084, décision de
+// Maëlys du 2026-11-10, option C) : la dépense d'une catégorie supprimée CE
+// MOIS-CI reste dans tous les totaux (P052, argent réellement sorti), mais
+// dans les RÉPARTITIONS du mois en cours elle n'apparaît plus sous son nom :
+// elle est regroupée sur cette ligne unique. Les mois archivés gardent leur
+// historique tel quel (sous le nom d'origine).
+const CLE_CATEGORIES_SUPPRIMEES = "__categories_supprimees__";
+const LABEL_CATEGORIES_SUPPRIMEES = "Catégories supprimées";
+const COULEUR_CATEGORIES_SUPPRIMEES = "#9CA3AF";
 // Suffixe de titre pour les sections calculées sur le mois en cours (ex:
 // "Vue d'ensemble — Août 2026"), par opposition à celles calculées sur la
 // période sélectionnée (nbMois derniers mois, voir plus bas dans le
@@ -1857,6 +1866,31 @@ export default function Analytics() {
         ligne.total += e.depense;
         parNom.set(cle, ligne);
       });
+    // P084 : dépenses des catégories supprimées ce mois-ci (des deux
+    // côtés), regroupées sur une seule ligne — même périmètre que
+    // depensesCombinees, jamais "Commun".
+    const supprimeesMoi = objStore.enveloppes
+      .filter(
+        (e) => e.type !== "Entrée" && estSupprimeeCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL),
+      )
+      .reduce((acc, e) => acc + e.depense, 0);
+    const supprimeesPartenaire = enveloppesPartenaireStats
+      .filter(
+        (e) => e.type !== "Entrée" && estSupprimeeCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL),
+      )
+      .reduce((acc, e) => acc + e.depense, 0);
+    if (supprimeesMoi + supprimeesPartenaire !== 0) {
+      parNom.set(CLE_CATEGORIES_SUPPRIMEES, {
+        nom: LABEL_CATEGORIES_SUPPRIMEES,
+        couleur: COULEUR_CATEGORIES_SUPPRIMEES,
+        moi: supprimeesMoi,
+        partenaire: supprimeesPartenaire,
+        commun: 0,
+        moiReel: supprimeesMoi,
+        partenaireReel: supprimeesPartenaire,
+        total: supprimeesMoi + supprimeesPartenaire,
+      });
+    }
     // P080 : "Commun" = contributionsCommunes.nomsCommuns (calculerCommun),
     // jamais "les deux ont dépensé" — sinon une catégorie marquée Commun
     // d'un seul côté restait en "Moi"/"[Prénom]" ici.
@@ -2450,7 +2484,13 @@ export default function Analytics() {
           ? objStore.enveloppes.filter((e) => enveloppeIds.includes(e.id))
           : objStore.enveloppes
       ).filter(
-        (e) => e.type !== "Entrée" && estCategorieActiveCeMois(e, annee, mois),
+        // P084 : même règle que totalDepensesMoiMois (P052) — une catégorie
+        // supprimée ce mois-ci reste comptée (avant, l'évolution/la carte
+        // du mois l'excluaient alors que le total l'incluait).
+        (e) =>
+          e.type !== "Entrée" &&
+          (estCategorieActiveCeMois(e, annee, mois) ||
+            estSupprimeeCeMois(e, annee, mois)),
       );
       return envsFiltrees.reduce((acc, e) => acc + e.depense, 0);
     }
@@ -2505,7 +2545,12 @@ export default function Analytics() {
   ): number => {
     if (mois === MOIS_ACTUEL && annee === ANNEE_ACTUELLE) {
       const env = objStore.enveloppes.find((e) => e.id === enveloppeId);
-      return env && estCategorieActiveCeMois(env, annee, mois) ? env.depense : 0;
+      // P084 : une dépense supprimée ce mois-ci reste comptée (P052).
+      return env &&
+        (estCategorieActiveCeMois(env, annee, mois) ||
+          (env.type !== "Entrée" && estSupprimeeCeMois(env, annee, mois)))
+        ? env.depense
+        : 0;
     }
     const snap = objStore.historiquesMois.find(
       (s) => s.mois === mois && s.annee === annee,
@@ -2626,8 +2671,11 @@ export default function Analytics() {
     if (mois === MOIS_ACTUEL && annee === ANNEE_ACTUELLE) {
       return enveloppesPartenaireStats
         .filter(
+          // P084 : cf. getDepenseMois.
           (e) =>
-            e.type !== "Entrée" && estCategorieActiveCeMois(e, annee, mois),
+            e.type !== "Entrée" &&
+            (estCategorieActiveCeMois(e, annee, mois) ||
+              estSupprimeeCeMois(e, annee, mois)),
         )
         .reduce((acc, e) => acc + e.depense, 0);
     }
@@ -2886,17 +2934,48 @@ export default function Analytics() {
         ids: [...(existante?.ids ?? []), env.id],
       });
     });
-    return [...parNom.entries()].map(([cle, v]) => ({
+    // P084 : au mois en cours, une catégorie supprimée ce mois-ci bascule
+    // sur la série "Catégories supprimées" (cf. CLE_CATEGORIES_SUPPRIMEES) ;
+    // ses mois archivés restent sous son nom.
+    const estSupprimeeMoisCourant = (id: string, mois: number, annee: number) => {
+      if (mois !== MOIS_ACTUEL || annee !== ANNEE_ACTUELLE) return false;
+      const env = enveloppes.find((e) => e.id === id);
+      return !!env && env.type !== "Entrée" && estSupprimeeCeMois(env, annee, mois);
+    };
+    const series = [...parNom.entries()].map(([cle, v]) => ({
       cle,
       label: v.nom,
       couleur: v.couleur,
       donnees: moisAffiches.map(({ mois, annee }) =>
         v.ids.reduce(
-          (acc, id) => acc + getMontantEnveloppeMois(mois, annee, id),
+          (acc, id) =>
+            estSupprimeeMoisCourant(id, mois, annee)
+              ? acc
+              : acc + getMontantEnveloppeMois(mois, annee, id),
           0,
         ),
       ),
     }));
+    const donneesSupprimees = moisAffiches.map(({ mois, annee }) =>
+      enveloppes.reduce(
+        (acc, env) =>
+          estSupprimeeMoisCourant(env.id, mois, annee)
+            ? acc + getMontantEnveloppeMois(mois, annee, env.id)
+            : acc,
+        0,
+      ),
+    );
+    return donneesSupprimees.some((m) => m !== 0)
+      ? [
+          ...series,
+          {
+            cle: CLE_CATEGORIES_SUPPRIMEES,
+            label: LABEL_CATEGORIES_SUPPRIMEES,
+            couleur: COULEUR_CATEGORIES_SUPPRIMEES,
+            donnees: donneesSupprimees,
+          },
+        ]
+      : series;
   };
 
   const seriesDepensesParCategorie: SegmentBarreEmpilee[] =
@@ -3264,8 +3343,24 @@ export default function Analytics() {
             ]
           : (historiquesMoisSource.find((s) => s.mois === mois && s.annee === annee)
               ?.enveloppes ?? []);
+      const estMoisCourant = mois === MOIS_ACTUEL && annee === ANNEE_ACTUELLE;
       enveloppesMois.forEach((e) => {
         if (!predicat(e)) return;
+        // P084 : cf. CLE_CATEGORIES_SUPPRIMEES — mois en cours uniquement.
+        if (
+          estMoisCourant &&
+          "supprimeeLe" in e &&
+          !!e.supprimeeLe &&
+          e.type !== "Entrée"
+        ) {
+          const existante = parCategorie.get(CLE_CATEGORIES_SUPPRIMEES);
+          parCategorie.set(CLE_CATEGORIES_SUPPRIMEES, {
+            nom: LABEL_CATEGORIES_SUPPRIMEES,
+            couleur: COULEUR_CATEGORIES_SUPPRIMEES,
+            montant: (existante?.montant ?? 0) + e.depense,
+          });
+          return;
+        }
         // RÈGLE : clé normalisée, même raison que topDepensesParCategorie
         // plus haut — jamais deux lignes pour "Loyer" et "Loyer ".
         const cleNom = e.nom.trim();
@@ -3663,6 +3758,7 @@ export default function Analytics() {
           },
         );
         return [...parId.values()].map((n) => {
+          if (n.id === CLE_CATEGORIES_SUPPRIMEES) return n;
           const badge =
             (nomsMoi.has(n.id) && nomsPartenaire.has(n.id)) ||
             contributionsCommunes.nomsCommuns.has(n.label.trim().toLowerCase())
