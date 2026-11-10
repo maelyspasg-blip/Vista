@@ -3767,6 +3767,46 @@ Gabarit :
   jugé marginal, faute de stocker le statut au moment de la suppression.
 - **Statut** : **FAIT (2026-11-10)**.
 
+### P086 — 🔴 Catégorie ponctuelle recomptée dans les snapshots des mois suivants (2026-11-10)
+
+- **Constat** (reproduit par `__tests__/archivagePonctuelles.test.ts`) :
+  une facture Fixe ponctuelle de 120 € payée en septembre était recomptée
+  dans le snapshot d'octobre (1 020 € au lieu de 900 €), puis dans celui
+  de chaque mois suivant. Une Variable ponctuelle réapparaissait en ligne
+  fantôme à 0 €, et sa valeur vivante était écrasée par la réconciliation.
+- **Cause** : à l'archivage, `enveloppesSnapshot`, `enveloppesSansEntree`
+  (`depenseReelle`/`totalDepense`) et la réconciliation ne filtraient par
+  mois que les Entrées. Une catégorie ponctuelle n'est jamais remise à
+  zéro (règle « vestigiale », voulue) : elle restait donc dans tous les
+  archivages suivants.
+- **Correction** (`archiverMoisActuelInterneCoeur`) :
+  `estCompteeDansMoisArchive`, même règle qu'`estCategorieActiveCeMois`.
+  Une catégorie ponctuelle n'est snapshotée, totalisée et réconciliée que
+  pour son propre mois. Mois inconnu → comptée par prudence (ancien
+  comportement).
+- **Données déjà en production** : les snapshots archivés avant ce
+  correctif peuvent contenir des ponctuelles recomptées. Diagnostic en
+  lecture seule (aucune réparation écrite, à décider après résultat) :
+
+```sql
+select s.user_id, s.annee, s.mois + 1 as mois_1_12, se.nom, se.type, se.depense
+from public.snapshot_enveloppes se
+join public.snapshots_mois s on s.id = se.snapshot_mois_id
+join public.enveloppes e on e.id = se.enveloppe_id
+where se.type <> 'Entrée'
+  and (
+    (e.type = 'Fixe' and coalesce(e.repete_chaque_mois, false) = false)
+    or (e.type = 'Variable' and coalesce(e.recurrente, false) = false)
+  )
+  and coalesce(e.mois_comptage::date, date_trunc('month', e.date_fixe::date)::date) is not null
+  and coalesce(e.mois_comptage::date, date_trunc('month', e.date_fixe::date)::date)
+      <> make_date(s.annee, s.mois + 1, 1)
+order by s.user_id, s.annee, s.mois;
+```
+
+- **Statut** : **CORRIGÉ pour les archivages futurs (2026-11-10)**.
+  Réparation de l'historique en attente du diagnostic.
+
 ### P085 — 🔵 Choix du sort des dépenses à la suppression d'une catégorie (2026-11-10)
 
 - **Demande** : quand une catégorie Variable contient des dépenses ce

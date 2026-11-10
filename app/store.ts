@@ -1712,6 +1712,25 @@ async function archiverMoisActuelInterneCoeur(mois: number, annee: number) {
   // d'avance) restent intactes, ne sont ni archivées ni remises à zéro ici.
   const estDuMoisArchive = (e: Enveloppe) =>
     e.type === "Entrée" && moisComptageEffectif(e) === moisArchiveISO;
+  // RÈGLE À NE JAMAIS CASSER — CATÉGORIE PONCTUELLE = SON SEUL MOIS (bug
+  // P086, 2026-11-10) : une Fixe non répétée / Variable non récurrente
+  // n'est jamais remise à zéro (RÈGLE "vestigiale" plus bas) — sans ce
+  // filtre, elle entrait dans le snapshot ET le total de CHAQUE mois
+  // archivé suivant : une facture ponctuelle de 120 € en septembre était
+  // recomptée en octobre, novembre… (et une Variable ponctuelle apparaissait
+  // en ligne fantôme à 0 €, sa valeur vivante écrasée par la
+  // réconciliation). Même règle que utils/budget.ts::estCategorieActiveCeMois
+  // (dupliquée, cf. convention utils/ ↔ store.ts).
+  const estCompteeDansMoisArchive = (e: Enveloppe) => {
+    if (e.type === "Entrée") return estDuMoisArchive(e);
+    const estPermanente =
+      e.type === "Fixe" ? !!e.repeteChaqueMois : !!e.recurrente;
+    if (estPermanente) return true;
+    // Mois inconnu (donnée antérieure au backfill mois_comptage) : comptée
+    // par prudence, comportement d'avant P086 — jamais de perte.
+    const moisCategorie = moisComptageEffectif(e);
+    return moisCategorie === undefined || moisCategorie === moisArchiveISO;
+  };
 
   let snapshotId: string;
   let snapshot: SnapshotMois;
@@ -1810,7 +1829,10 @@ async function archiverMoisActuelInterneCoeur(mois: number, annee: number) {
     // remet depense à 0" : on ne fait ici que corriger une valeur déjà
     // fausse vers sa vraie valeur, jamais une remise à 0 supplémentaire.
     const enveloppesReconciliees = etat.enveloppes.map((e) => {
-      if (e.type !== "Variable") return e;
+      // P086 : une Variable ponctuelle d'un autre mois n'est jamais
+      // réconciliée ici (sa somme de transactions CE mois-ci vaut 0 — la
+      // "corriger" écrasait sa vraie valeur vestigiale).
+      if (e.type !== "Variable" || !estCompteeDansMoisArchive(e)) return e;
       const sommeTransactions = etat.transactions
         .filter(
           (t) =>
@@ -1860,7 +1882,7 @@ async function archiverMoisActuelInterneCoeur(mois: number, annee: number) {
       return d.getFullYear() === annee && d.getMonth() === mois;
     };
     const enveloppesSnapshot: SnapshotEnveloppe[] = enveloppesReconciliees
-      .filter((e) => e.type !== "Entrée" || estDuMoisArchive(e))
+      .filter(estCompteeDansMoisArchive)
       // Entrée supprimée : jamais dans le snapshot (P075, cf. RÈGLE dans
       // utils/budget.ts::entreesBudgetDuMois) ; dépense supprimée ce mois-ci :
       // conservée (P052).
@@ -1902,7 +1924,10 @@ async function archiverMoisActuelInterneCoeur(mois: number, annee: number) {
     // de l'afficher — un total faux sans plus aucune ligne pour l'expliquer
     // dans l'UI, trouvé en revue (2e round).
     const enveloppesSansEntree = enveloppesReconciliees.filter(
-      (e) => e.type !== "Entrée" && (!e.supprimeeLe || estSupprimeeCeMoisArchive(e)),
+      (e) =>
+        e.type !== "Entrée" &&
+        estCompteeDansMoisArchive(e) &&
+        (!e.supprimeeLe || estSupprimeeCeMoisArchive(e)),
     );
     entreesDuMois = enveloppesReconciliees.filter(estDuMoisArchive);
 
