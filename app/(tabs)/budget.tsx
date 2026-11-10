@@ -975,6 +975,42 @@ export default function Budget() {
     setModalAjoutVisible(true);
   };
 
+  // P087 : formulaire de dépense rattaché à un mois ARCHIVÉ (édition d'une
+  // dépense passée, ou "Ajouter une dépense oubliée" depuis VueMoisArchive)
+  // — la date du formulaire décide du mois ; les catégories proposées sont
+  // alors celles de CE mois (Variable du snapshot), jamais les catégories
+  // actuelles (objStore refuserait une catégorie absente du snapshot).
+  const snapshotFormulaire = dateTransactionEnEdition
+    ? objStore.historiquesMois.find(
+        (s) =>
+          s.annee === Number(dateTransactionEnEdition.slice(0, 4)) &&
+          s.mois === Number(dateTransactionEnEdition.slice(5, 7)) - 1,
+      )
+    : undefined;
+  const enveloppesChoixTx: { id: string; nom: string; couleur: string }[] =
+    snapshotFormulaire
+      ? snapshotFormulaire.enveloppes.filter((e) => e.type === "Variable")
+      : enveloppesCourantes;
+
+  const ouvrirAjoutMoisPasse = (mois: number, annee: number) => {
+    if (bloquerSiInvite(isGuest, router)) return;
+    const snap = objStore.historiquesMois.find(
+      (s) => s.mois === mois && s.annee === annee,
+    );
+    // Dernier jour du mois : la dépense "oubliée" reste dans son mois.
+    const dernierJour = new Date(annee, mois + 1, 0).getDate();
+    setNomTx("");
+    setMontantTx("");
+    setEnveloppeTx(snap?.enveloppes.find((e) => e.type === "Variable")?.id ?? null);
+    setTransactionEnEdition(null);
+    setDateTransactionEnEdition(
+      `${annee}-${String(mois + 1).padStart(2, "0")}-${String(dernierJour).padStart(2, "0")}`,
+    );
+    setCreationCategorieOuverte(false);
+    setNomNouvelleCategorie("");
+    setModalAjoutVisible(true);
+  };
+
   const ouvrirEditionTransaction = (ligne: LigneDepense, enveloppeId: string) => {
     // Compte invité en lecture seule (trouvé en revue le 2026-10-10 : le
     // clic long ouvrait l'édition d'une dépense sans garde).
@@ -1039,7 +1075,8 @@ export default function Budget() {
       setCarteEnFlash(enveloppeTx);
       return;
     }
-    const dateStr = dateVersISO(new Date());
+    // P087 : date imposée pour une dépense ajoutée à un mois archivé.
+    const dateStr = dateTransactionEnEdition ?? dateVersISO(new Date());
     const nouvelle = await objStore.ajouterTransaction(
       nomTx,
       parseMontant(montantTx),
@@ -1049,6 +1086,7 @@ export default function Budget() {
     setAjoutTransactionEnCours(false);
     if (!nouvelle) return;
     setModalAjoutVisible(false);
+    setDateTransactionEnEdition(null);
     setCarteEnFlash(enveloppeTx);
   };
 
@@ -1673,7 +1711,19 @@ export default function Budget() {
 
       {!moisAffiche.estActuel ? (
         <ScrollView showsVerticalScrollIndicator={false}>
-          <VueMoisArchive mois={moisAffiche.mois} annee={moisAffiche.annee} />
+          <VueMoisArchive
+            mois={moisAffiche.mois}
+            annee={moisAffiche.annee}
+            onAjouterDepense={() =>
+              ouvrirAjoutMoisPasse(moisAffiche.mois, moisAffiche.annee)
+            }
+            onModifierDepense={(ligne, enveloppeId) =>
+              ouvrirEditionTransaction({ ...ligne, source: "transaction" }, enveloppeId)
+            }
+            onSupprimerDepense={(ligne) =>
+              confirmerSuppressionTransaction(ligne.nom, ligne.montant, ligne.id)
+            }
+          />
         </ScrollView>
       ) : (
       <ScrollView
@@ -2427,6 +2477,9 @@ export default function Budget() {
             >
               <Text style={[styles.modalTitre, { color: C.texte }]}>
                 {transactionEnEdition ? "Modifier la dépense" : "Nouvelle dépense"}
+                {snapshotFormulaire
+                  ? ` — ${MOIS_LABELS[snapshotFormulaire.mois]} ${snapshotFormulaire.annee}`
+                  : ""}
               </Text>
 
               <ScrollView
@@ -2478,7 +2531,7 @@ export default function Budget() {
                   Catégorie
                 </Text>
                 <View style={styles.envChoixGrid}>
-                  {enveloppesCourantes.map((env) => (
+                  {enveloppesChoixTx.map((env) => (
                     <TouchableOpacity
                       key={env.id}
                       style={[
@@ -2502,7 +2555,7 @@ export default function Budget() {
                       </Text>
                     </TouchableOpacity>
                   ))}
-                  {!creationCategorieOuverte && (
+                  {!creationCategorieOuverte && !snapshotFormulaire && (
                     <TouchableOpacity
                       style={[
                         styles.envChoixChip,

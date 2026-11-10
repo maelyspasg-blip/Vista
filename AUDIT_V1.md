@@ -3807,6 +3807,45 @@ order by s.user_id, s.annee, s.mois;
 - **Statut** : **CORRIGÉ pour les archivages futurs (2026-11-10)**.
   Réparation de l'historique en attente du diagnostic.
 
+### P087 — 🟠 Modifier, ajouter, supprimer une dépense d'un mois passé (2026-11-10)
+
+- **Demande** : pouvoir corriger les dépenses d'un mois déjà archivé, en
+  régénérant son snapshot pour que Stats reste cohérent.
+- **Store** (`app/store.ts`) :
+  - `ajouterTransaction`, `modifierTransaction` et `supprimerTransaction`
+    reportent l'effet d'une dépense datée d'un mois archivé sur son
+    snapshot (`ajusterSnapshotArchiveInterne`), jamais sur `depense`
+    vivant ;
+  - la mise à jour se fait **par delta** sur la ligne de la catégorie et
+    sur `total_depense`, jamais par recalcul complet. Une ligne peut
+    contenir autre chose que des transactions (seed invité, données
+    pré-P034) ;
+  - filtre `user_id`, journal `modification_snapshot_mois` ;
+  - la catégorie doit exister dans ce snapshot en tant que Variable : c'est
+    vérifié **avant** toute écriture ;
+  - un changement de catégorie ou de mois (mois archivé ↔ mois en cours)
+    est géré des deux côtés.
+- **Corrigé au passage** : l'UPDATE de `modifierTransaction` n'avait pas de
+  filtre `user_id` (règle n°1 de CLAUDE.md).
+- **UI** :
+  - mois passé dans Budget (`VueMoisArchive`) : appui long sur une dépense
+    pour la modifier, × pour la supprimer (confirmation), bouton « Ajouter
+    une dépense oubliée » (datée du dernier jour du mois) ;
+  - la modale réutilisée affiche le mois dans son titre et ne propose que
+    les catégories Variable de ce mois, sans création de catégorie.
+- **Tests** : `__tests__/depensesMoisPasse.test.ts`, 7 scénarios, dont le
+  passage au mois suivant après modification : rien n'est perdu ni
+  recompté, et septembre reste intact après l'archivage d'octobre.
+- **Limites** :
+  - pas de date modifiable dans la modale. Une dépense ajoutée est datée
+    du dernier jour du mois, une dépense modifiée garde sa date ;
+  - le « Report du mois précédent » (option `argentDisponibleReportAuto`)
+    n'est pas recalculé (cf. « Questions pour Maëlys ») ;
+  - les deux UPDATE (ligne, puis total) ne sont pas dans une transaction
+    SQL. Si le second échoue, une erreur est signalée et la ligne et le
+    total divergent. Une RPC atomique demanderait une migration.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ### P085 — 🔵 Choix du sort des dépenses à la suppression d'une catégorie (2026-11-10)
 
 - **Demande** : quand une catégorie Variable contient des dépenses ce

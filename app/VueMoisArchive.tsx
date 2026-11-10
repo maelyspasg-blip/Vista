@@ -31,7 +31,33 @@ function formaterDateCourte(dateISO: string): string {
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
 }
 
-export function VueMoisArchive({ mois, annee }: { mois: number; annee: number }) {
+// P087 (2026-11-10) : dépenses d'un mois archivé modifiables — callbacks
+// fournis par l'écran parent (Budget, qui réutilise sa modale de dépense).
+// L'écriture et la mise à jour du snapshot passent exclusivement par
+// objStore.ajouterTransaction/modifierTransaction/supprimerTransaction
+// (cf. RÈGLE "DÉPENSE D'UN MOIS ARCHIVÉ", app/store.ts). Uniquement les
+// catégories Variable : les lignes d'une Fixe sont des paiements, pas des
+// transactions.
+export type LigneDepenseArchive = {
+  id: string;
+  nom: string;
+  montant: number;
+  date: string;
+};
+
+export function VueMoisArchive({
+  mois,
+  annee,
+  onAjouterDepense,
+  onModifierDepense,
+  onSupprimerDepense,
+}: {
+  mois: number;
+  annee: number;
+  onAjouterDepense?: () => void;
+  onModifierDepense?: (ligne: LigneDepenseArchive, enveloppeId: string) => void;
+  onSupprimerDepense?: (ligne: LigneDepenseArchive) => void;
+}) {
   const objStore = useObjectifs();
   const estTablette = useEstTablette();
   const { couleurs: C, theme } = useTheme();
@@ -141,6 +167,20 @@ export function VueMoisArchive({ mois, annee }: { mois: number; annee: number })
         <Text style={[styles.videTexte, { color: C.texteMuted }]}>
           Aucune catégorie enregistrée ce mois-là.
         </Text>
+      )}
+      {onAjouterDepense && categories.some((e) => e.type === "Variable") && (
+        <TouchableOpacity
+          onPress={onAjouterDepense}
+          activeOpacity={0.7}
+          style={[styles.boutonAjoutMoisPasse, { borderColor: C.separateur }]}
+          accessibilityRole="button"
+          accessibilityLabel={`Ajouter une dépense en ${MOIS_LABELS[mois]} ${annee}`}
+        >
+          <Ionicons name="add" size={16} color={C.texte} />
+          <Text style={{ color: C.texte, fontWeight: "600" }}>
+            Ajouter une dépense oubliée
+          </Text>
+        </TouchableOpacity>
       )}
       {categories.map((env, index) => {
         const pct = env.budget > 0 ? Math.min((env.depense / env.budget) * 100, 100) : 0;
@@ -282,7 +322,15 @@ export function VueMoisArchive({ mois, annee }: { mois: number; annee: number })
                   </Text>
                 ) : (
                   lignesTriees.map((ligne) => (
-                    <View key={ligne.id} style={styles.txLigne}>
+                    <TouchableOpacity
+                      key={ligne.id}
+                      style={styles.txLigne}
+                      activeOpacity={0.6}
+                      disabled={env.type !== "Variable" || !onModifierDepense}
+                      onLongPress={() => onModifierDepense?.(ligne, env.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Modifier ${ligne.nom}`}
+                    >
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[styles.txNom, { color: C.texte }]}
@@ -297,7 +345,18 @@ export function VueMoisArchive({ mois, annee }: { mois: number; annee: number })
                       <Text style={[styles.txMontant, { color: couleur }]}>
                         - {formaterMontant(ligne.montant)} €
                       </Text>
-                    </View>
+                      {env.type === "Variable" && onSupprimerDepense && (
+                        <TouchableOpacity
+                          onPress={() => onSupprimerDepense(ligne)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          style={{ marginLeft: 8 }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Supprimer ${ligne.nom}`}
+                        >
+                          <Ionicons name="close" size={14} color={C.texteMuted} />
+                        </TouchableOpacity>
+                      )}
+                    </TouchableOpacity>
                   ))
                 )}
               </View>
@@ -471,6 +530,17 @@ export function VueMoisArchive({ mois, annee }: { mois: number; annee: number })
 }
 
 const styles = StyleSheet.create({
+  boutonAjoutMoisPasse: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderRadius: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
   container: { paddingBottom: 20 },
   bandeau: {
     flexDirection: "row",

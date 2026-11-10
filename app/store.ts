@@ -1542,6 +1542,110 @@ function journaliserOperationAudit(
   });
 }
 
+// RÈGLE À NE JAMAIS CASSER — DÉPENSE D'UN MOIS ARCHIVÉ (P087, demande du
+// 2026-11-10) : ajouter/modifier/supprimer une transaction datée d'un mois
+// déjà archivé ne touche JAMAIS `depense` vivant (qui ne représente que le
+// mois en cours) — son effet est reporté sur le snapshot de ce mois
+// (ligne snapshot_enveloppes de la catégorie + snapshots_mois.total_depense),
+// PAR DELTA, jamais par recalcul complet (cf. CLAUDE.md : ne jamais écraser
+// un snapshot avec des données moins complètes — la ligne peut contenir
+// autre chose que des transactions, ex. seed invité, données pré-P034).
+// `disponible`/`epargne` du snapshot ne bougent pas (une dépense n'y entre
+// pas). La catégorie doit exister dans ce snapshot en tant que Variable —
+// vérifié AVANT toute écriture (verifierDepenseArchivable). Le "Report du
+// mois précédent" éventuellement créé à l'archivage n'est PAS recalculé.
+function snapshotArchiveDeDate(date: string): SnapshotMois | undefined {
+  const annee = Number(date.slice(0, 4));
+  const mois = Number(date.slice(5, 7)) - 1;
+  return etat.historiquesMois.find((s) => s.mois === mois && s.annee === annee);
+}
+
+function verifierDepenseArchivable(date: string, enveloppeId: string): string | null {
+  const snap = snapshotArchiveDeDate(date);
+  if (!snap) return null;
+  const ligne = snap.enveloppes.find((e) => e.id === enveloppeId);
+  if (!ligne || ligne.type !== "Variable") {
+    return "Cette catégorie ne fait pas partie de ce mois archivé : choisis une catégorie de dépense de ce mois-là.";
+  }
+  return null;
+}
+
+async function ajusterSnapshotArchiveInterne(
+  date: string,
+  enveloppeId: string,
+  delta: number,
+): Promise<boolean> {
+  const snap = snapshotArchiveDeDate(date);
+  if (!snap || delta === 0) return true;
+  const ligne = snap.enveloppes.find((e) => e.id === enveloppeId);
+  if (!ligne) {
+    signalerErreurSync("Impossible de mettre à jour l'historique : catégorie absente de ce mois.");
+    return false;
+  }
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    signalerErreurSync("Tu dois être connecté pour modifier un mois passé.");
+    return false;
+  }
+  const arrondi = (x: number) => Math.round(x * 100) / 100;
+  const nouvelleDepense = arrondi(Math.max(0, ligne.depense + delta));
+  const nouveauTotal = arrondi(snap.totalDepense + (nouvelleDepense - ligne.depense));
+
+  const { error: erreurLigne } = await supabase
+    .from("snapshot_enveloppes")
+    .update({ depense: nouvelleDepense })
+    .eq("snapshot_mois_id", snap.id)
+    .eq("enveloppe_id", enveloppeId);
+  if (erreurLigne) {
+    console.error("Supabase update snapshot_enveloppes (mois passé) a échoué :", erreurLigne);
+    signalerErreurSync(`Impossible de mettre à jour l'historique : ${erreurLigne.message}`);
+    return false;
+  }
+  const { error: erreurTotal } = await supabase
+    .from("snapshots_mois")
+    .update({ total_depense: nouveauTotal })
+    .eq("id", snap.id)
+    .eq("user_id", user.id);
+  if (erreurTotal) {
+    console.error("Supabase update snapshots_mois (mois passé) a échoué :", erreurTotal);
+    signalerErreurSync(`Impossible de mettre à jour le total du mois : ${erreurTotal.message}`);
+    return false;
+  }
+
+  setEtat({
+    historiquesMois: etat.historiquesMois.map((s) =>
+      s.id === snap.id
+        ? {
+            ...s,
+            totalDepense: nouveauTotal,
+            enveloppes: s.enveloppes.map((e) =>
+              e.id === enveloppeId ? { ...e, depense: nouvelleDepense } : e,
+            ),
+          }
+        : s,
+    ),
+  });
+  journaliserOperationAudit("modification_snapshot_mois", {
+    snapshotId: snap.id,
+    mois: snap.mois,
+    annee: snap.annee,
+    enveloppeId,
+    depenseAvant: ligne.depense,
+    depenseApres: nouvelleDepense,
+    totalAvant: snap.totalDepense,
+    totalApres: nouveauTotal,
+  });
+  return true;
+}
+
+// Delta "vivant" (mois non archivé) d'une transaction : 0 si son mois est
+// archivé — l'effet va alors au snapshot (ajusterSnapshotArchiveInterne).
+function deltaVivant(date: string, montant: number): number {
+  return snapshotArchiveDeDate(date) ? 0 : montant;
+}
+
 // RÈGLE À NE JAMAIS CASSER — SAUVEGARDE AVANT ARCHIVAGE, FILET DE SECOURS
 // MANUEL (PAS UNE RESTAURATION AUTOMATIQUE) : point 1 de la RÈGLE "Sécurité
 // maximale" du 2026-09-01, volontairement scopé à l'archivage mensuel
@@ -4609,6 +4713,12 @@ export function useObjectifs() {
           return null;
         }
 
+        const refusArchive = verifierDepenseArchivable(date, enveloppeId);
+        if (refusArchive) {
+          signalerErreurSync(refusArchive);
+          return null;
+        }
+
         const champs: Omit<Transaction, "id"> = {
           nom,
           montant,
@@ -4634,12 +4744,15 @@ export function useObjectifs() {
         }
 
         const nouvelle = transactionDepuisLigne(data);
+        // P087 : effet sur `depense` vivant seulement hors mois archivé.
+        const delta = deltaVivant(date, montant);
         const enveloppesMaj = etat.enveloppes.map((e) =>
-          e.id === enveloppeId ? { ...e, depense: e.depense + montant } : e,
+          e.id === enveloppeId ? { ...e, depense: e.depense + delta } : e,
         );
         const transactionsMaj = [...etat.transactions, nouvelle];
         setEtat({ transactions: transactionsMaj });
-        appliquerEnveloppes(enveloppesMaj);
+        if (delta !== 0) appliquerEnveloppes(enveloppesMaj);
+        await ajusterSnapshotArchiveInterne(date, enveloppeId, montant);
         synchroniserWidgetAjoutRapide(transactionsMaj);
         synchroniserWidgetPlanning(etat.evenements, transactionsMaj);
         verifierAlerteBudget(enveloppesMaj);
@@ -4671,28 +4784,38 @@ export function useObjectifs() {
         return false;
       }
 
+      const refusArchive = verifierDepenseArchivable(date, enveloppeId);
+      if (refusArchive) {
+        signalerErreurSync(refusArchive);
+        return false;
+      }
+      // RÈGLE CLAUDE.md n°1 (ajoutée P087) : UPDATE toujours doublé d'un
+      // filtre user_id explicite, jamais RLS seule.
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        signalerErreurSync("Tu dois être connecté pour modifier une dépense.");
+        return false;
+      }
+
       const transactionsMaj = etat.transactions.map((t) =>
         t.id === id
           ? { ...t, nom, montant, enveloppeId, date, attribueA: attribueA ?? t.attribueA }
           : t,
       );
-      // Répercute le montant sur `depense` des enveloppes concernées : si la
-      // catégorie change, retire l'ancien montant de l'ancienne et ajoute le
-      // nouveau à la nouvelle ; sinon ajuste juste le delta sur place.
-      const enveloppesMaj =
-        tx.enveloppeId === enveloppeId
-          ? etat.enveloppes.map((e) =>
-              e.id === enveloppeId
-                ? { ...e, depense: Math.max(0, e.depense - tx.montant + montant) }
-                : e,
-            )
-          : etat.enveloppes.map((e) => {
-              if (e.id === tx.enveloppeId)
-                return { ...e, depense: Math.max(0, e.depense - tx.montant) };
-              if (e.id === enveloppeId)
-                return { ...e, depense: e.depense + montant };
-              return e;
-            });
+      // Répercute le montant sur `depense` des enveloppes concernées : retire
+      // l'ancien montant de l'ancienne (catégorie, mois), ajoute le nouveau à
+      // la nouvelle. P087 : chaque côté ne touche `depense` vivant que si son
+      // mois n'est pas archivé (sinon : snapshot, après succès Supabase).
+      const retrait = deltaVivant(tx.date, tx.montant);
+      const ajout = deltaVivant(date, montant);
+      const enveloppesMaj = etat.enveloppes.map((e) => {
+        let depense = e.depense;
+        if (e.id === tx.enveloppeId) depense -= retrait;
+        if (e.id === enveloppeId) depense += ajout;
+        return depense === e.depense ? e : { ...e, depense: Math.max(0, depense) };
+      });
 
       setEtat({ transactions: transactionsMaj });
       appliquerEnveloppes(enveloppesMaj);
@@ -4711,27 +4834,35 @@ export function useObjectifs() {
             attribueA: attribueA ?? tx.attribueA,
           }),
         )
-        .eq("id", id);
+        .eq("id", id)
+        .eq("user_id", user.id);
 
       if (error) {
         console.error("Supabase update transaction a échoué :", error);
         signalerErreurSync(`Impossible de modifier la dépense : ${error.message}`);
         return false;
       }
-      return true;
+      if (tx.enveloppeId === enveloppeId && tx.date.slice(0, 7) === date.slice(0, 7)) {
+        return ajusterSnapshotArchiveInterne(date, enveloppeId, montant - tx.montant);
+      }
+      const okRetrait = await ajusterSnapshotArchiveInterne(tx.date, tx.enveloppeId, -tx.montant);
+      const okAjout = await ajusterSnapshotArchiveInterne(date, enveloppeId, montant);
+      return okRetrait && okAjout;
     },
 
     supprimerTransaction: (id: string) => {
       const tx = etat.transactions.find((t) => t.id === id);
       if (!tx) return;
+      // P087 : `depense` vivant seulement hors mois archivé.
+      const retrait = deltaVivant(tx.date, tx.montant);
       const enveloppesMaj = etat.enveloppes.map((e) =>
         e.id === tx.enveloppeId
-          ? { ...e, depense: Math.max(0, e.depense - tx.montant) }
+          ? { ...e, depense: Math.max(0, e.depense - retrait) }
           : e,
       );
       const transactionsMaj = etat.transactions.filter((t) => t.id !== id);
       setEtat({ transactions: transactionsMaj });
-      appliquerEnveloppes(enveloppesMaj);
+      if (retrait !== 0) appliquerEnveloppes(enveloppesMaj);
       synchroniserWidgetAjoutRapide(transactionsMaj);
       synchroniserWidgetPlanning(etat.evenements, transactionsMaj);
       // RÈGLE : cf. RÈGLE identique sur supprimerEvenement (audit sécurité
@@ -4761,6 +4892,7 @@ export function useObjectifs() {
               montant: tx.montant,
               enveloppeId: tx.enveloppeId,
             });
+            ajusterSnapshotArchiveInterne(tx.date, tx.enveloppeId, -tx.montant);
           });
       });
     },
