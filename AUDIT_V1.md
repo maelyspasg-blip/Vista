@@ -4002,6 +4002,29 @@ order by user_id, mois_snap, nom;
   - la modale d'édition d'Aperçu (`!e.moisComptage` → mois courant).
   Aucun chemin ne réécrit un `mois_comptage` déjà renseigné. Pas de bug
   actif : c'est un reliquat de données antérieures à la fonctionnalité.
+### P092 — 🟡 Lignes à 0 € sans information à l'affichage (2026-11-10)
+
+- **Diagnostic P086 v2 (Maëlys)** : 8 lignes fantômes à 0 €, sur 2 comptes,
+  aucune `fixe_recomptee` → aucune réparation en base.
+- **Où elles se voyaient** :
+  - vue d'un mois passé (Budget, `VueMoisArchive`) : carte « 0 € / X € »
+    ;
+  - légende du graphique « Par catégorie » (Stats) : toute catégorie ayant
+    existé apparaissait, même à 0 € sur toute la période.
+  Les calculs de Stats n'étaient pas affectés (sommes, répartition déjà
+  filtrée sur `depense > 0`).
+- **Correction (affichage seul, rien n'est supprimé en base)** :
+  - `estLigneFantomeArchive` (`utils/budget.ts`) : catégorie ponctuelle,
+    à 0 €, présente hors de son mois. Elle est masquée dans la vue d'un
+    mois passé et dans le sélecteur « Ajouter une dépense oubliée ». Une
+    catégorie récurrente à 0 € reste affichée, de même qu'une ponctuelle
+    hors de son mois mais non nulle (snapshots d'exemple des invités) ;
+  - Stats, « Par catégorie » : sans filtre, les séries entièrement à 0 €
+    sur la période sont retirées. Une catégorie choisie explicitement dans
+    le filtre reste affichée.
+- **Tests** : `__tests__/ligneFantomeArchive.test.ts`.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ### Note RLS — noms de policies : production ≠ dépôt (2026-11-10)
 
 - **Constat** (`pg_policies`, relevé par Maëlys) : en production,

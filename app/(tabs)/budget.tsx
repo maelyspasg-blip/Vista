@@ -56,6 +56,7 @@ import {
   calculerTotalDepensesEtImmobilise,
   entreesAffichablesDuMois,
   estCategorieActiveCeMois,
+  estLigneFantomeArchive,
   revenusDuMoisHero,
 } from "../../utils/budget";
 import type { CategorieFusionnee } from "../../utils/espacePartage";
@@ -1021,7 +1022,17 @@ export default function Budget() {
     : undefined;
   const enveloppesChoixTx: { id: string; nom: string; couleur: string }[] =
     snapshotFormulaire
-      ? snapshotFormulaire.enveloppes.filter((e) => e.type === "Variable")
+      ? snapshotFormulaire.enveloppes.filter(
+          (e) =>
+            e.type === "Variable" &&
+            // P092 : même masquage que VueMoisArchive.
+            !estLigneFantomeArchive(
+              e,
+              objStore.enveloppes.find((live) => live.id === e.id),
+              snapshotFormulaire.annee,
+              snapshotFormulaire.mois,
+            ),
+        )
       : enveloppesCourantes;
 
   const ouvrirAjoutMoisPasse = (mois: number, annee: number) => {
@@ -1033,7 +1044,18 @@ export default function Budget() {
     const dernierJour = new Date(annee, mois + 1, 0).getDate();
     setNomTx("");
     setMontantTx("");
-    setEnveloppeTx(snap?.enveloppes.find((e) => e.type === "Variable")?.id ?? null);
+    setEnveloppeTx(
+      snap?.enveloppes.find(
+        (e) =>
+          e.type === "Variable" &&
+          !estLigneFantomeArchive(
+            e,
+            objStore.enveloppes.find((live) => live.id === e.id),
+            annee,
+            mois,
+          ),
+      )?.id ?? null,
+    );
     setTransactionEnEdition(null);
     setDateTransactionEnEdition(
       `${annee}-${String(mois + 1).padStart(2, "0")}-${String(dernierJour).padStart(2, "0")}`,

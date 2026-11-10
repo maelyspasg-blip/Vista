@@ -396,6 +396,32 @@ export function estSupprimeeCeMois(
   return d.getFullYear() === annee && d.getMonth() === mois;
 }
 
+// RÈGLE (P092, décision de Maëlys du 2026-11-10) : "ligne fantôme" d'un
+// mois archivé = catégorie PONCTUELLE (Variable non récurrente, Fixe non
+// répétée), à 0 €, présente dans le snapshot d'un autre mois que le sien
+// (reliquat du bug P086, corrigé pour les archivages futurs). Masquée à
+// l'affichage uniquement, jamais supprimée en base. Une catégorie
+// récurrente à 0 € reste affichée ("0 € / 150 €" est une info utile), une
+// ponctuelle hors de son mois mais NON nulle aussi (données de démo,
+// montants réels). `live` = la ligne vivante de même id (undefined si
+// introuvable → jamais masquée).
+export function estLigneFantomeArchive(
+  ligne: { depense: number },
+  live: Enveloppe | undefined,
+  annee: number,
+  mois: number,
+): boolean {
+  if (!live || ligne.depense !== 0) return false;
+  const estPonctuelle =
+    live.type === "Fixe"
+      ? !live.repeteChaqueMois
+      : live.type === "Variable" && !live.recurrente;
+  if (!estPonctuelle) return false;
+  const moisCategorie = moisComptageEffectif(live);
+  if (!moisCategorie) return false;
+  return moisCategorie.slice(0, 7) !== `${annee}-${String(mois + 1).padStart(2, "0")}`;
+}
+
 export type ResteEstimeCourant = {
   disponibleEffectif: number;
   totalDepenseEnveloppes: number;

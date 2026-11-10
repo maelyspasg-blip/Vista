@@ -2991,10 +2991,21 @@ export default function Analytics() {
       : series;
   };
 
-  const seriesDepensesParCategorie: SegmentBarreEmpilee[] =
-    construireSeriesParCategorie(categoriesDepensesParCategorie);
-  const seriesEntreesParCategorie: SegmentBarreEmpilee[] =
-    construireSeriesParCategorie(categoriesEntreesParCategorie);
+  // P092 (décision de Maëlys du 2026-11-10) : sans filtre de catégorie, une
+  // série entièrement à 0 € sur la période affichée (catégorie expirée,
+  // supprimée, ligne fantôme…) n'apparaît plus — elle n'ajoutait qu'une
+  // entrée de légende sans barre. Une catégorie choisie EXPLICITEMENT dans
+  // le filtre reste affichée même à 0 €.
+  const sansSeriesNulles = (series: SegmentBarreEmpilee[]) =>
+    categoriesSelectionnees.length > 0
+      ? series
+      : series.filter((serie) => serie.donnees.some((v) => v !== 0));
+  const seriesDepensesParCategorie: SegmentBarreEmpilee[] = sansSeriesNulles(
+    construireSeriesParCategorie(categoriesDepensesParCategorie),
+  );
+  const seriesEntreesParCategorie: SegmentBarreEmpilee[] = sansSeriesNulles(
+    construireSeriesParCategorie(categoriesEntreesParCategorie),
+  );
 
   const moisAvecDonnees = moisAffiches.filter(({ mois, annee }) => {
     if (mois === MOIS_ACTUEL && annee === ANNEE_ACTUELLE) return true;

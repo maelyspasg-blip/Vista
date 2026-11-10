@@ -6,6 +6,7 @@ import { BarreProgression } from "./BarreProgression";
 import { BoutonPrincipal } from "./BoutonPrincipal";
 import { PALETTE_COULEURS } from "./ColorPicker";
 import { parseDateFixeLocale, useObjectifs } from "./store";
+import { estLigneFantomeArchive } from "../utils/budget";
 import { formaterMontant } from "../utils/montant";
 import { Text } from "./Texte";
 import { TextInput } from "./TexteInput";
@@ -119,7 +120,17 @@ export function VueMoisArchive({
   const epargne = epargneDuMois(donnees, mois, annee) ?? 0;
   const disponible = disponibleDuMois(donnees, mois, annee) ?? 0;
 
-  const categories = envs.filter((e) => e.type !== "Entrée");
+  // P092 : lignes fantômes (ponctuelle à 0 € hors de son mois) masquées.
+  const categories = envs.filter(
+    (e) =>
+      e.type !== "Entrée" &&
+      !estLigneFantomeArchive(
+        e,
+        objStore.enveloppes.find((live) => live.id === e.id),
+        annee,
+        mois,
+      ),
+  );
   const entrees = envs.filter((e) => e.type === "Entrée" && e.depense > 0);
   const snapshot = objStore.historiquesMois.find(
     (s) => s.mois === mois && s.annee === annee,
