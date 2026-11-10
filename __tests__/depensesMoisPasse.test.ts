@@ -241,3 +241,87 @@ describe("dépenses d'un mois archivé", () => {
     expect(__testArchivage.obtenirEtatPourTest().transactions).toHaveLength(3);
   });
 });
+
+// P089 (2026-11-10) : après une correction du mois PRÉCÉDENT, le report du
+// mois en cours n'est mis à jour qu'après accord ; jamais en chaîne pour un
+// mois plus ancien.
+describe("report du mois précédent après correction", () => {
+  const ajouterReportOctobre = (montant: number) => {
+    const etat = __testArchivage.obtenirEtatPourTest();
+    __testArchivage.definirEtatPourTest({
+      enveloppes: [
+        ...etat.enveloppes,
+        enveloppe({
+          id: "env-report",
+          nom: "Report du mois précédent",
+          type: "Entrée",
+          depense: montant,
+          budget: montant,
+          payee: true,
+          moisComptage: "2026-10-01",
+          dateFixe: "2026-10-01",
+        }),
+      ],
+    });
+  };
+
+  beforeEach(async () => {
+    __testArchivage.definirEtatPourTest({
+      userId: "test-user-id",
+      dernierMoisArchive: null,
+      epargneMois: 0,
+      objectifs: [],
+      historiquesMois: [],
+      argentDisponibleReportAuto: false,
+      propositionReport: null,
+      transactions: [
+        { id: "t-sept", nom: "Supermarché", montant: 150, enveloppeId: "env-courses", date: "2026-09-15" },
+      ],
+      enveloppes: [
+        enveloppe({ id: "env-courses", nom: "Courses", type: "Variable", depense: 150, budget: 300, recurrente: true }),
+        enveloppe({
+          id: "env-salaire", nom: "Salaire", type: "Entrée", depense: 1000, budget: 1000,
+          payee: true, moisComptage: "2026-09-01", dateFixe: "2026-09-01",
+        }),
+      ],
+    });
+    await __testArchivage.archiverMoisActuelInterneCoeur(8, 2026);
+    // Reste de septembre : 1000 − 150 = 850, reporté en octobre.
+    ajouterReportOctobre(850);
+  });
+
+  const report = () =>
+    __testArchivage.obtenirEtatPourTest().enveloppes.find((e) => e.id === "env-report");
+
+  it("propose 850 → 800 après +50 € en septembre, et applique si accepté", async () => {
+    const store = useObjectifs();
+    await store.modifierTransaction("t-sept", "Supermarché", 200, "env-courses", "2026-09-15");
+    expect(__testArchivage.obtenirEtatPourTest().propositionReport).toMatchObject({
+      mois: 9,
+      annee: 2026,
+      ancien: 850,
+      nouveau: 800,
+    });
+    expect(report()?.depense).toBe(850);
+    store.accepterPropositionReport();
+    expect(report()?.depense).toBe(800);
+    expect(report()?.budget).toBe(800);
+    expect(__testArchivage.obtenirEtatPourTest().propositionReport).toBeNull();
+  });
+
+  it("refus : rien ne change dans le mois en cours", async () => {
+    const store = useObjectifs();
+    await store.modifierTransaction("t-sept", "Supermarché", 200, "env-courses", "2026-09-15");
+    store.refuserPropositionReport();
+    expect(report()?.depense).toBe(850);
+    expect(__testArchivage.obtenirEtatPourTest().propositionReport).toBeNull();
+  });
+
+  it("aucune proposition pour un mois plus ancien (pas de recalcul en chaîne)", async () => {
+    const store = useObjectifs();
+    // Octobre archivé à son tour : septembre n'est plus le mois précédent.
+    await __testArchivage.archiverMoisActuelInterneCoeur(9, 2026);
+    await store.modifierTransaction("t-sept", "Supermarché", 200, "env-courses", "2026-09-15");
+    expect(__testArchivage.obtenirEtatPourTest().propositionReport).toBeNull();
+  });
+});

@@ -323,6 +323,15 @@ export type SnapshotObjectif = {
   cible: number;
 };
 
+export type PropositionReport = {
+  enveloppeId: string;
+  // Mois (0-indexé) / année où se trouve le report (le mois en cours).
+  mois: number;
+  annee: number;
+  ancien: number;
+  nouveau: number;
+};
+
 export type SnapshotMois = {
   id: string;
   mois: number;
@@ -364,6 +373,10 @@ type EtatStore = {
   epargneMois: number;
   enveloppes: Enveloppe[];
   argentDisponibleReportAuto: boolean;
+  // P089 : proposition de mise à jour du "Report du mois précédent" après
+  // une correction du mois précédent (cf. RÈGLE sur
+  // proposerMajReportApresCorrection) — jamais appliquée sans accord.
+  propositionReport: PropositionReport | null;
   seuilEpargneConstante: number | null;
   // Planning partagé : masque MES événements 'personnel' aux yeux de mon
   // partenaire (cf. RLS evenements_select_espace_partage) — ne concerne
@@ -436,6 +449,7 @@ const ETAT_INITIAL: EtatStore = {
   epargneMois: 0,
   enveloppes: [],
   argentDisponibleReportAuto: false,
+  propositionReport: null,
   seuilEpargneConstante: null,
   masquerEvenementsPersonnels: false,
   couleurEspacePartage: "#1D9E75",
@@ -1627,6 +1641,8 @@ async function ajusterSnapshotArchiveInterne(
         : s,
     ),
   });
+  const snapMaj = etat.historiquesMois.find((s) => s.id === snap.id);
+  if (snapMaj) proposerMajReportApresCorrection(snapMaj);
   journaliserOperationAudit("modification_snapshot_mois", {
     snapshotId: snap.id,
     mois: snap.mois,
@@ -1638,6 +1654,49 @@ async function ajusterSnapshotArchiveInterne(
     totalApres: nouveauTotal,
   });
   return true;
+}
+
+// RÈGLE À NE JAMAIS CASSER — REPORT APRÈS CORRECTION DU MOIS PRÉCÉDENT
+// (P089, décision de Maëlys du 2026-11-10) : le "Report du mois précédent"
+// créé à l'archivage vaut le reste réel du mois archivé
+// (disponible − totalDepense, cf. resteReel dans archiverMoisActuelInterneCoeur).
+// Après une correction de ce mois, on PROPOSE (etat.propositionReport) de
+// l'aligner — jamais en silence : l'écran Budget demande « Ton report en
+// [mois] passe de X € à Y €. Mettre à jour ? », et rien ne change sans
+// accord (accepterPropositionReport). UNIQUEMENT si le mois corrigé est le
+// mois précédent du mois en cours (mois suivant NON archivé) et qu'un
+// report existe déjà dans le mois en cours : une correction plus ancienne
+// ne recalcule jamais de report en chaîne, et aucun report n'est créé.
+function proposerMajReportApresCorrection(snap: SnapshotMois) {
+  const moisSuivant = snap.mois === 11 ? 0 : snap.mois + 1;
+  const anneeSuivante = snap.mois === 11 ? snap.annee + 1 : snap.annee;
+  const moisSuivantArchive = etat.historiquesMois.some(
+    (s) => s.mois === moisSuivant && s.annee === anneeSuivante,
+  );
+  if (moisSuivantArchive) return;
+  const moisComptageSuivant = `${anneeSuivante}-${String(moisSuivant + 1).padStart(2, "0")}-01`;
+  const report = etat.enveloppes.find(
+    (e) =>
+      e.type === "Entrée" &&
+      e.nom === "Report du mois précédent" &&
+      !e.supprimeeLe &&
+      e.moisComptage === moisComptageSuivant,
+  );
+  if (!report) return;
+  const nouveau = Math.round((snap.disponible - snap.totalDepense) * 100) / 100;
+  if (Math.abs(nouveau - report.depense) < 0.005) {
+    setEtat({ propositionReport: null });
+    return;
+  }
+  setEtat({
+    propositionReport: {
+      enveloppeId: report.id,
+      mois: moisSuivant,
+      annee: anneeSuivante,
+      ancien: report.depense,
+      nouveau,
+    },
+  });
 }
 
 // Delta "vivant" (mois non archivé) d'une transaction : 0 si son mois est
@@ -3133,6 +3192,7 @@ export function useObjectifs() {
     epargneMois: local.epargneMois,
     enveloppes: local.enveloppes,
     argentDisponibleReportAuto: local.argentDisponibleReportAuto,
+    propositionReport: local.propositionReport,
     seuilEpargneConstante: local.seuilEpargneConstante,
     prenom: local.prenom,
     nom: local.nom,
@@ -4848,6 +4908,31 @@ export function useObjectifs() {
       const okRetrait = await ajusterSnapshotArchiveInterne(tx.date, tx.enveloppeId, -tx.montant);
       const okAjout = await ajusterSnapshotArchiveInterne(date, enveloppeId, montant);
       return okRetrait && okAjout;
+    },
+
+    // P089 : cf. RÈGLE sur proposerMajReportApresCorrection. Action
+    // explicite de l'utilisateur (règle n°3 sur `depense`, CLAUDE.md).
+    accepterPropositionReport: () => {
+      const p = etat.propositionReport;
+      setEtat({ propositionReport: null });
+      if (!p) return;
+      const report = etat.enveloppes.find((e) => e.id === p.enveloppeId);
+      if (!report) return;
+      appliquerEnveloppes(
+        etat.enveloppes.map((e) =>
+          e.id === p.enveloppeId
+            ? { ...e, depense: p.nouveau, budget: p.nouveau, payee: true }
+            : e,
+        ),
+      );
+      journaliserOperationAudit("maj_report_mois_precedent", {
+        enveloppeId: p.enveloppeId,
+        avant: p.ancien,
+        apres: p.nouveau,
+      });
+    },
+    refuserPropositionReport: () => {
+      setEtat({ propositionReport: null });
     },
 
     supprimerTransaction: (id: string) => {

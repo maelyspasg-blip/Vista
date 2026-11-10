@@ -963,6 +963,38 @@ export default function Budget() {
 
   const depenseDominante = trouverDepenseDominante(enveloppesSansEntree);
 
+  // P089 : cf. RÈGLE sur proposerMajReportApresCorrection (app/store.ts) —
+  // après une correction du mois précédent, le report du mois en cours
+  // n'est mis à jour qu'avec l'accord explicite de l'utilisateur.
+  const propositionReport = objStore.propositionReport;
+  const propositionReportAffichee = useRef<string | null>(null);
+  useEffect(() => {
+    if (!propositionReport) {
+      propositionReportAffichee.current = null;
+      return;
+    }
+    const cle = `${propositionReport.enveloppeId}-${propositionReport.nouveau}`;
+    if (propositionReportAffichee.current === cle) return;
+    propositionReportAffichee.current = cle;
+    Alert.alert(
+      "Report du mois précédent",
+      `Ton report en ${MOIS_LABELS[propositionReport.mois]} passe de ${formaterMontant(propositionReport.ancien)} € à ${formaterMontant(propositionReport.nouveau)} €. Mettre à jour ?`,
+      [
+        {
+          text: "Non",
+          style: "cancel",
+          onPress: () => objStore.refuserPropositionReport(),
+        },
+        {
+          text: "Mettre à jour",
+          onPress: () => objStore.accepterPropositionReport(),
+        },
+      ],
+      { cancelable: false },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [propositionReport]);
+
   const ouvrirAjout = (enveloppeId?: string) => {
     if (bloquerSiInvite(isGuest, router)) return;
     setNomTx("");

@@ -3869,6 +3869,27 @@ order by s.user_id, s.annee, s.mois;
   asymétrique d'avant P080 jusqu'à sa mise à jour.
 - **Statut** : **FAIT (2026-11-10)**, migration à exécuter.
 
+### P089 — 🟠 Report du mois précédent après correction de ce mois (2026-11-10)
+
+- **Décision de Maëlys** : le report doit suivre une correction du mois
+  précédent, mais jamais en silence, et sans recalcul en chaîne.
+- **Correction** :
+  - après chaque mise à jour réussie du snapshot d'un mois M,
+    `proposerMajReportApresCorrection` (store) prépare
+    `etat.propositionReport` avec l'ancien et le nouveau report
+    (`disponible − totalDepense`, même formule que `resteReel`). Conditions :
+    M+1 non archivé, et un « Report du mois précédent » existe déjà dans
+    M+1 ;
+  - Budget affiche « Ton report en [mois] passe de X € à Y €. Mettre à
+    jour ? » ;
+  - « Mettre à jour » applique le nouveau montant (`accepterPropositionReport`,
+    journal `maj_report_mois_precedent`). « Non » ne change rien.
+- **Hors périmètre, volontairement** : correction d'un mois plus ancien
+  (aucune proposition) ; aucun report créé s'il n'en existait pas.
+- **Tests** : `__tests__/depensesMoisPasse.test.ts`, 3 scénarios
+  supplémentaires.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ### P085 — 🔵 Choix du sort des dépenses à la suppression d'une catégorie (2026-11-10)
 
 - **Demande** : quand une catégorie Variable contient des dépenses ce
