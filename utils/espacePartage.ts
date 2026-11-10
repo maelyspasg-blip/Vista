@@ -3,6 +3,7 @@ import type { Enveloppe, Evenement } from "../app/store";
 import {
   dateRepresentativeEntree,
   estCategorieActiveCeMois,
+  estSupprimeeCeMois,
   type PartEntree,
 } from "./budget";
 
@@ -932,7 +933,11 @@ export type ResultatCommun = {
 };
 
 // Dépenses (jamais les Entrées) des catégories actives ce mois-ci, cf.
-// estCleCommune ci-dessus.
+// estCleCommune ci-dessus. RÈGLE À NE JAMAIS CASSER (P084, décision de
+// Maëlys du 2026-11-10) : une catégorie SUPPRIMÉE CE MOIS-CI reste lue ici,
+// avec son nom et son flag `partage` conservés par la suppression douce —
+// l'argent a été dépensé pour le couple, supprimer la catégorie ne doit
+// jamais modifier le total commun ni la dette de la balance.
 export function calculerCommun(
   mesEnveloppes: Enveloppe[],
   enveloppesPartenaire: EnveloppePartenaire[],
@@ -940,12 +945,12 @@ export function calculerCommun(
   mois: number,
 ): ResultatCommun {
   const cleNom = (nom: string) => nom.trim().toLowerCase();
-  const miennes = mesEnveloppes.filter(
-    (e) => e.type !== "Entrée" && estCategorieActiveCeMois(e, annee, mois),
-  );
-  const siennes = enveloppesPartenaire.filter(
-    (e) => e.type !== "Entrée" && estCategorieActiveCeMois(e, annee, mois),
-  );
+  const comptee = (e: Enveloppe | EnveloppePartenaire) =>
+    e.type !== "Entrée" &&
+    (estCategorieActiveCeMois(e, annee, mois) ||
+      estSupprimeeCeMois(e, annee, mois));
+  const miennes = mesEnveloppes.filter(comptee);
+  const siennes = enveloppesPartenaire.filter(comptee);
   const cles = new Set([
     ...miennes.map((e) => cleNom(e.nom)),
     ...siennes.map((e) => cleNom(e.nom)),

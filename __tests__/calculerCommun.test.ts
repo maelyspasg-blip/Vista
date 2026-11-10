@@ -62,6 +62,20 @@ describe("calculerCommun", () => {
     expect(r.partenaireBudgetCommun).toBe(950);
   });
 
+  it("garde une catégorie commune supprimée ce mois-ci (P084, la dette ne bouge pas)", () => {
+    const avant = calculerCommun(mes, siennes, ANNEE, MOIS);
+    const mesApres = mes.map((e) =>
+      e.nom === "Courses" ? { ...e, supprimeeLe: "2026-11-10T09:00:00.000Z" } : e,
+    );
+    const siennesApres = siennes.map((e) =>
+      e.nom === "loyer " ? { ...e, supprimeeLe: "2026-11-10T09:00:00.000Z" } : e,
+    );
+    const apres = calculerCommun(mesApres, siennesApres, ANNEE, MOIS);
+    expect(apres.totalCommun).toBe(avant.totalCommun);
+    expect(apres.moiCommun).toBe(avant.moiCommun);
+    expect([...apres.nomsCommuns].sort()).toEqual([...avant.nomsCommuns].sort());
+  });
+
   it("exclut une catégorie supprimée avant ce mois", () => {
     const r = calculerCommun(
       [moi({ nom: "Courses", depense: 250, partage: true, supprimeeLe: "2026-09-02T10:00:00.000Z" })],

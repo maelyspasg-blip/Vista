@@ -1869,26 +1869,35 @@ export default function Analytics() {
     // P084 : dépenses des catégories supprimées ce mois-ci (des deux
     // côtés), regroupées sur une seule ligne — même périmètre que
     // depensesCombinees, jamais "Commun".
-    const supprimeesMoi = objStore.enveloppes
-      .filter(
-        (e) => e.type !== "Entrée" && estSupprimeeCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL),
-      )
-      .reduce((acc, e) => acc + e.depense, 0);
-    const supprimeesPartenaire = enveloppesPartenaireStats
-      .filter(
-        (e) => e.type !== "Entrée" && estSupprimeeCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL),
-      )
-      .reduce((acc, e) => acc + e.depense, 0);
-    if (supprimeesMoi + supprimeesPartenaire !== 0) {
+    // Une catégorie COMMUNE supprimée ce mois-ci garde son statut commun
+    // (calculerCommun, P084) : sa part va dans `commun` de cette ligne,
+    // pour que le donut colle toujours à totalCommun/la balance.
+    const estSupprimeeDepense = (e: Enveloppe | EnveloppePartenaire) =>
+      e.type !== "Entrée" && estSupprimeeCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL);
+    const sommer = (liste: { nom: string; depense: number }[], communes: boolean) =>
+      liste
+        .filter(
+          (e) =>
+            contributionsCommunes.nomsCommuns.has(e.nom.trim().toLowerCase()) === communes,
+        )
+        .reduce((acc, e) => acc + e.depense, 0);
+    const supprimeesMoiListe = objStore.enveloppes.filter(estSupprimeeDepense);
+    const supprimeesPartenaireListe = enveloppesPartenaireStats.filter(estSupprimeeDepense);
+    const supprimeesMoi = sommer(supprimeesMoiListe, false);
+    const supprimeesPartenaire = sommer(supprimeesPartenaireListe, false);
+    const supprimeesMoiCommun = sommer(supprimeesMoiListe, true);
+    const supprimeesPartenaireCommun = sommer(supprimeesPartenaireListe, true);
+    const supprimeesCommun = supprimeesMoiCommun + supprimeesPartenaireCommun;
+    if (supprimeesMoi + supprimeesPartenaire + supprimeesCommun !== 0) {
       parNom.set(CLE_CATEGORIES_SUPPRIMEES, {
         nom: LABEL_CATEGORIES_SUPPRIMEES,
         couleur: COULEUR_CATEGORIES_SUPPRIMEES,
         moi: supprimeesMoi,
         partenaire: supprimeesPartenaire,
-        commun: 0,
-        moiReel: supprimeesMoi,
-        partenaireReel: supprimeesPartenaire,
-        total: supprimeesMoi + supprimeesPartenaire,
+        commun: supprimeesCommun,
+        moiReel: supprimeesMoi + supprimeesMoiCommun,
+        partenaireReel: supprimeesPartenaire + supprimeesPartenaireCommun,
+        total: supprimeesMoi + supprimeesPartenaire + supprimeesCommun,
       });
     }
     // P080 : "Commun" = contributionsCommunes.nomsCommuns (calculerCommun),
@@ -1942,7 +1951,9 @@ export default function Analytics() {
           (e) =>
             e.type !== "Entrée" &&
             noms.has(e.nom.trim().toLowerCase()) &&
-            estCategorieActiveCeMois(e, annee, mois),
+            // P084 : même périmètre que calculerCommun.
+            (estCategorieActiveCeMois(e, annee, mois) ||
+              estSupprimeeCeMois(e, annee, mois)),
         )
         .reduce((acc, e) => acc + e.depense, 0);
     }
@@ -1967,7 +1978,9 @@ export default function Analytics() {
           (e) =>
             e.type !== "Entrée" &&
             noms.has(e.nom.trim().toLowerCase()) &&
-            estCategorieActiveCeMois(e, annee, mois),
+            // P084 : même périmètre que calculerCommun.
+            (estCategorieActiveCeMois(e, annee, mois) ||
+              estSupprimeeCeMois(e, annee, mois)),
         )
         .reduce((acc, e) => acc + e.depense, 0);
     }

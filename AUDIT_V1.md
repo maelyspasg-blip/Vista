@@ -3754,9 +3754,17 @@ Gabarit :
     catégorie et la répartition couple regroupent ces montants sur la ligne
     `CLE_CATEGORIES_SUPPRIMEES` ;
   - cette ligne ne reçoit jamais le badge « Commun » dans le Flux partagé.
-- **Limite connue** : une catégorie **commune** supprimée en cours de mois
-  sort du total commun et de la balance (`calculerCommun` ne lit que les
-  catégories actives). Elle reste comptée dans les dépenses combinées.
+- **Complément (décision de Maëlys, 2026-11-10)** : une catégorie
+  **commune** supprimée en cours de mois reste dans le total commun et
+  dans la balance. Supprimer une catégorie ne modifie jamais la dette.
+  `calculerCommun` lit aussi les catégories supprimées ce mois-ci, et la
+  suppression douce conserve leur nom et leur flag `partage`, donc leur
+  statut commun du moment de la suppression. Le Graphique 2 et la ligne
+  « Catégories supprimées » de la répartition couple (part commune →
+  segment Commun) suivent la même règle.
+- **Approximation** : si le partenaire crée une homonyme **après** la
+  suppression, la catégorie supprimée devient commune a posteriori. Cas
+  jugé marginal, faute de stocker le statut au moment de la suppression.
 - **Statut** : **FAIT (2026-11-10)**.
 
 ### P085 — 🔵 Choix du sort des dépenses à la suppression d'une catégorie (2026-11-10)
