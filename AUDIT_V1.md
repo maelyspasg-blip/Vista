@@ -3759,6 +3759,28 @@ Gabarit :
   catégories actives). Elle reste comptée dans les dépenses combinées.
 - **Statut** : **FAIT (2026-11-10)**.
 
+### P085 — 🔵 Choix du sort des dépenses à la suppression d'une catégorie (2026-11-10)
+
+- **Demande** : quand une catégorie Variable contient des dépenses ce
+  mois-ci, proposer de les déplacer ou de les supprimer.
+- **Réalisation** (`supprimerEnveloppe`, Aperçu) : quatre choix.
+  - « Déplacer les dépenses vers une autre catégorie » : liste des
+    Variables actives, affichée en surcouche dans la modale d'édition. Les
+    dépenses passent par `modifierTransaction`, puis la catégorie est
+    supprimée. Si un déplacement échoue, on s'arrête et la catégorie n'est
+    pas supprimée.
+  - « Supprimer aussi les dépenses » : seconde confirmation qui annonce
+    l'irréversibilité, le nombre de dépenses et le montant. Ensuite
+    `supprimerTransaction` (filtre `user_id` + audit), puis suppression de
+    la catégorie.
+  - « Supprimer la catégorie seulement » : comportement P052/P084, gardé
+    pour que l'option C reste accessible.
+  - « Annuler ».
+- **Périmètre** : seules les transactions du mois en cours sont
+  concernées. Les catégories Fixe, ou sans dépense ce mois-ci, gardent
+  l'ancienne confirmation.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ## 3. Vision individuelle — parcours principaux
 
 ### 3.1 Aperçu (`app/(tabs)/index.tsx`)

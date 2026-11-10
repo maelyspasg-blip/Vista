@@ -728,6 +728,10 @@ export default function Dashboard() {
   const [entreesBudgetOuvert, setEntreesBudgetOuvert] = useState(true);
 
   const [modalEnveloppeVisible, setModalEnveloppeVisible] = useState(false);
+  // P085 : liste "Déplacer les dépenses vers…" affichée en surcouche DANS
+  // la modale d'édition (jamais une seconde Modal empilée, fragile sur iOS).
+  const [choixDeplacementVisible, setChoixDeplacementVisible] = useState(false);
+  const [suppressionEnCours, setSuppressionEnCours] = useState(false);
   const [enveloppeEnEdition, setEnveloppeEnEdition] =
     useState<Enveloppe | null>(null);
   const [nomTemp, setNomTemp] = useState("");
@@ -1163,6 +1167,7 @@ export default function Dashboard() {
       env.montantHabituel !== undefined ? String(env.montantHabituel) : "",
     );
     setMontantRecuTemp(env.depense !== 0 ? String(env.depense) : "");
+    setChoixDeplacementVisible(false);
     setModalEnveloppeVisible(true);
   };
 
@@ -1379,9 +1384,117 @@ export default function Dashboard() {
     setModalEnveloppeVisible(false);
   };
 
+  // RÈGLE À NE JAMAIS CASSER — SUPPRESSION D'UNE CATÉGORIE AVEC DÉPENSES CE
+  // MOIS-CI (P085, demande du 2026-11-10) : trois issues explicites —
+  //   1. "Supprimer la catégorie seulement" : comportement P052/P084, les
+  //      dépenses restent comptées (sous "Catégories supprimées" dans Stats) ;
+  //   2. "Déplacer les dépenses…" : chaque transaction du mois passe par
+  //      objStore.modifierTransaction (seul chemin autorisé pour `depense`),
+  //      PUIS la catégorie est supprimée — jamais si un déplacement échoue ;
+  //   3. "Supprimer aussi les dépenses" : seconde confirmation (irréversible),
+  //      puis objStore.supprimerTransaction (filtre user_id + audit) une par
+  //      une, puis la catégorie.
+  // Les dépenses des mois archivés ne sont jamais touchées (historique figé).
+  // Ne JAMAIS réintroduire "supprimera aussi toutes les transactions liées"
+  // dans le message par défaut (cf. RÈGLE P052).
+  const cleMoisCourant = dateVersISO(new Date()).slice(0, 7);
+  const transactionsDuMoisDe = (enveloppeId: string) =>
+    objStore.transactions.filter(
+      (t) => t.enveloppeId === enveloppeId && t.date.startsWith(cleMoisCourant),
+    );
+  const destinationsDeplacement = enveloppeEnEdition
+    ? enveloppes.filter(
+        (e) =>
+          e.id !== enveloppeEnEdition.id &&
+          e.type === "Variable" &&
+          estCategorieActiveCeMois(e, maintenant.getFullYear(), maintenant.getMonth()),
+      )
+    : [];
+
+  const supprimerCategorieSeule = (id: string) => {
+    objStore.supprimerEnveloppe(id);
+    setChoixDeplacementVisible(false);
+    setModalEnveloppeVisible(false);
+  };
+
+  const deplacerPuisSupprimer = async (destination: Enveloppe) => {
+    if (!enveloppeEnEdition || suppressionEnCours) return;
+    const source = enveloppeEnEdition;
+    setSuppressionEnCours(true);
+    for (const tx of transactionsDuMoisDe(source.id)) {
+      const ok = await objStore.modifierTransaction(
+        tx.id,
+        tx.nom,
+        tx.montant,
+        destination.id,
+        tx.date,
+        tx.attribueA,
+      );
+      if (!ok) {
+        setSuppressionEnCours(false);
+        Alert.alert(
+          "Déplacement interrompu",
+          `Certaines dépenses n'ont pas pu être déplacées vers « ${destination.nom} ». La catégorie « ${source.nom} » n'a pas été supprimée.`,
+        );
+        return;
+      }
+    }
+    setSuppressionEnCours(false);
+    supprimerCategorieSeule(source.id);
+  };
+
+  const supprimerAvecDepenses = (cible: Enveloppe) => {
+    const txs = transactionsDuMoisDe(cible.id);
+    const total = txs.reduce((acc, t) => acc + t.montant, 0);
+    Alert.alert(
+      "Supprimer aussi les dépenses ?",
+      `${txs.length} dépense${txs.length > 1 ? "s" : ""} de ce mois (${formaterMontant(total)} €) ser${txs.length > 1 ? "ont" : "a"} définitivement supprimée${txs.length > 1 ? "s" : ""}, avec la catégorie « ${cible.nom} ». Cette action est irréversible.`,
+      [
+        { text: "Annuler", style: "cancel" },
+        {
+          text: "Tout supprimer",
+          style: "destructive",
+          onPress: () => {
+            txs.forEach((t) => objStore.supprimerTransaction(t.id));
+            supprimerCategorieSeule(cible.id);
+          },
+        },
+      ],
+    );
+  };
+
   const supprimerEnveloppe = () => {
     if (!enveloppeEnEdition) return;
     const cible = enveloppeEnEdition;
+    const avecDepensesCeMois =
+      cible.type === "Variable" && transactionsDuMoisDe(cible.id).length > 0;
+    if (avecDepensesCeMois) {
+      Alert.alert(
+        `Supprimer "${cible.nom}" ?`,
+        "Cette catégorie contient des dépenses ce mois-ci. Que veux-tu en faire ?",
+        [
+          ...(destinationsDeplacement.length > 0
+            ? [
+                {
+                  text: "Déplacer les dépenses vers une autre catégorie",
+                  onPress: () => setChoixDeplacementVisible(true),
+                },
+              ]
+            : []),
+          {
+            text: "Supprimer aussi les dépenses",
+            style: "destructive" as const,
+            onPress: () => supprimerAvecDepenses(cible),
+          },
+          {
+            text: "Supprimer la catégorie seulement",
+            onPress: () => supprimerCategorieSeule(cible.id),
+          },
+          { text: "Annuler", style: "cancel" as const },
+        ],
+      );
+      return;
+    }
     // RÈGLE : texte mis à jour le 2026-09-18 (P052, suppression douce —
     // cf. RÈGLE détaillée dans app/store.ts::supprimerEnveloppe) — l'ancien
     // texte ("supprimera aussi toutes les transactions liées") est devenu
@@ -1395,10 +1508,7 @@ export default function Dashboard() {
         {
           text: "Supprimer",
           style: "destructive",
-          onPress: () => {
-            objStore.supprimerEnveloppe(cible.id);
-            setModalEnveloppeVisible(false);
-          },
+          onPress: () => supprimerCategorieSeule(cible.id),
         },
       ],
     );
@@ -3745,6 +3855,65 @@ export default function Dashboard() {
                   <Text style={[styles.btnAnnulerTexte, { color: C.texteMuted }]}>Annuler</Text>
                 </TouchableOpacity>
               </ScrollView>
+              {/* P085 : choix de la catégorie de destination, en surcouche
+                  de la carte (cf. RÈGLE sur supprimerEnveloppe). */}
+              {choixDeplacementVisible && enveloppeEnEdition && (
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      backgroundColor: C.carte,
+                      borderTopLeftRadius: 26,
+                      borderTopRightRadius: 26,
+                      paddingHorizontal: 26,
+                      paddingTop: 26,
+                      paddingBottom: 30,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.modalTitre, { color: C.texte }]}>
+                    Déplacer vers…
+                  </Text>
+                  <Text style={[styles.modalAide, { color: C.texteMuted, marginTop: 8 }]}>
+                    Les dépenses de ce mois de « {enveloppeEnEdition.nom} » seront
+                    déplacées, puis la catégorie sera supprimée.
+                  </Text>
+                  <ScrollView style={{ flex: 1 }}>
+                    {destinationsDeplacement.map((dest) => (
+                      <TouchableOpacity
+                        key={dest.id}
+                        style={[
+                          styles.typeChip,
+                          {
+                            backgroundColor: bgClair(dest.couleur),
+                            marginBottom: 8,
+                            alignItems: "flex-start",
+                          },
+                        ]}
+                        disabled={suppressionEnCours}
+                        onPress={() => deplacerPuisSupprimer(dest)}
+                        activeOpacity={0.7}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Déplacer vers ${dest.nom}`}
+                      >
+                        <Text style={{ color: C.texte, fontWeight: "600" }}>
+                          {dest.nom}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <TouchableOpacity
+                    style={styles.btnAnnuler}
+                    onPress={() => setChoixDeplacementVisible(false)}
+                    disabled={suppressionEnCours}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.btnAnnulerTexte, { color: C.texteMuted }]}>
+                      {suppressionEnCours ? "Déplacement…" : "Annuler"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
           </View>
         </KeyboardAvoidingView>
