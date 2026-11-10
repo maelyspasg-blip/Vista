@@ -362,6 +362,10 @@ type EtatStore = {
   // avant que ce listener n'ait reçu son premier événement). null tant que
   // l'état d'auth n'est pas encore connu OU si l'utilisateur est déconnecté.
   userId: string | null;
+  // P091 : compte invité (session anonyme) — cf. RÈGLE sur
+  // montantEvenementsAppliquesDuMois. Alimenté par le même listener que
+  // userId, jamais ailleurs.
+  estAnonyme: boolean;
   // Même source unique que userId ci-dessus (posé par le même listener
   // onAuthStateChange, jamais recalculé ailleurs) — `session.user.created_at`
   // est toujours renseigné par Supabase Auth (y compris pour un compte
@@ -444,6 +448,7 @@ type EtatStore = {
 // qu'un nouveau compte ne charge ses propres données, jamais après.
 const ETAT_INITIAL: EtatStore = {
   userId: null,
+  estAnonyme: false,
   dateCreationCompte: null,
   objectifs: [],
   epargneMois: 0,
@@ -538,6 +543,7 @@ supabase.auth.onAuthStateChange((evenement, session) => {
   }
   setEtat({
     userId: session?.user?.id ?? null,
+    estAnonyme: !!session?.user?.is_anonymous,
     dateCreationCompte: session?.user?.created_at ?? null,
   });
 });
@@ -580,6 +586,39 @@ function estTitulaireDuNom(env: Enveloppe, nom: string): boolean {
     env.nom === nom &&
     nomReserveParInterne(env, maintenant.getFullYear(), maintenant.getMonth())
   );
+}
+
+// RÈGLE À NE JAMAIS CASSER — `depense` D'UNE VARIABLE = TRANSACTIONS +
+// ÉVÉNEMENTS PLANNING APPLIQUÉS DU MOIS (P091, option A validée par Maëlys
+// le 2026-11-10) : verifierEvenementsFinanciersInterne crédite le montant
+// d'un événement financier sur la catégorie liée SANS créer de transaction ;
+// la vérification d'intégrité et la réconciliation d'archivage, qui ne
+// relisaient que les transactions, l'effaçaient au calcul suivant alors que
+// l'événement restait "appliqué" — montant perdu pour de bon. Relu ici à
+// chaque calcul : supprimer/modifier l'événement se répercute donc tout
+// seul. Mois de l'événement = mois du calcul ; seule la catégorie
+// titulaire du nom CE mois-là est concernée (cf. estTitulaireDuNom).
+// EXCEPTION — comptes invités (session anonyme) : le seed
+// (setup_guest_account) compte déjà le montant de ses événements dans des
+// transactions (Courses/Médecin/Netflix), les additionner les doublerait.
+function montantEvenementsAppliquesDuMois(
+  env: Enveloppe,
+  annee: number,
+  mois: number,
+): number {
+  if (etat.estAnonyme) return 0;
+  if (!nomReserveParInterne(env, annee, mois)) return 0;
+  const prefixe = `${annee}-${String(mois + 1).padStart(2, "0")}`;
+  return etat.evenements
+    .filter(
+      (ev) =>
+        ev.estFinancier &&
+        ev.montantApplique &&
+        !!ev.montant &&
+        ev.categorieLiee === env.nom &&
+        ev.date.startsWith(prefixe),
+    )
+    .reduce((acc, ev) => acc + (ev.montant ?? 0), 0);
 }
 
 export function signalerErreurSync(message: string) {
@@ -1996,13 +2035,16 @@ async function archiverMoisActuelInterneCoeur(mois: number, annee: number) {
       // réconciliée ici (sa somme de transactions CE mois-ci vaut 0 — la
       // "corriger" écrasait sa vraie valeur vestigiale).
       if (e.type !== "Variable" || !estCompteeDansMoisArchive(e)) return e;
-      const sommeTransactions = etat.transactions
-        .filter(
-          (t) =>
-            t.enveloppeId === e.id &&
-            t.date.startsWith(moisArchiveISO.slice(0, 7)),
-        )
-        .reduce((acc, t) => acc + t.montant, 0);
+      // P091 : transactions + événements Planning appliqués du mois.
+      const sommeTransactions =
+        etat.transactions
+          .filter(
+            (t) =>
+              t.enveloppeId === e.id &&
+              t.date.startsWith(moisArchiveISO.slice(0, 7)),
+          )
+          .reduce((acc, t) => acc + t.montant, 0) +
+        montantEvenementsAppliquesDuMois(e, annee, mois);
       const sommeArrondie = Math.round(sommeTransactions * 100) / 100;
       if (Math.abs(sommeArrondie - e.depense) <= 0.01) return e;
       console.warn(
@@ -2640,11 +2682,18 @@ async function verifierIntegriteDepensesInterne() {
   const enveloppesCorrigees = new Map<string, Enveloppe>();
 
   enveloppesVariables.forEach((e) => {
-    const sommeTransactions = etat.transactions
-      .filter(
-        (t) => t.enveloppeId === e.id && t.date.startsWith(prefixeMoisActuel),
-      )
-      .reduce((acc, t) => acc + t.montant, 0);
+    // P091 : transactions + événements Planning appliqués du mois.
+    const sommeTransactions =
+      etat.transactions
+        .filter(
+          (t) => t.enveloppeId === e.id && t.date.startsWith(prefixeMoisActuel),
+        )
+        .reduce((acc, t) => acc + t.montant, 0) +
+      montantEvenementsAppliquesDuMois(
+        e,
+        maintenant.getFullYear(),
+        maintenant.getMonth(),
+      );
     const sommeArrondie = Math.round(sommeTransactions * 100) / 100;
     if (Math.abs(sommeArrondie - e.depense) > 0.01) {
       console.warn(
@@ -5072,4 +5121,5 @@ export const __testArchivage = {
   obtenirEtatPourTest: (): EtatStore => etat,
   archiverMoisActuelInterneCoeur,
   memeJourMoisSuivantISO,
+  verifierIntegriteDepensesInterne,
 };

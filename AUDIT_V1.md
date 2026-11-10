@@ -3961,8 +3961,34 @@ order by user_id, mois_snap, nom;
   d'intégrité n'existant pas encore, le montant a survécu jusqu'à
   l'archivage d'août (vers le 1er septembre). À confirmer par la requête
   sur `evenements`.
-- **Correction** : à décider avec Maëlys (question de fonctionnement).
-- **Statut** : **OUVERT**.
+- **Correction (option A, validée par Maëlys le 2026-11-10)** :
+  - `montantEvenementsAppliquesDuMois` (store) : `depense` d'une Variable =
+    transactions du mois + événements financiers appliqués du mois, liés
+    par nom à la catégorie titulaire. Utilisé par
+    `verifierIntegriteDepensesInterne` et par la réconciliation
+    d'archivage. Supprimer ou modifier l'événement se répercute donc tout
+    seul ;
+  - **exception comptes invités** (session anonyme, `etat.estAnonyme`) :
+    le seed compte déjà le montant de ses événements dans des transactions,
+    les additionner les doublerait ;
+  - détail d'une catégorie (Budget) : les lignes d'événements sont limitées
+    au mois en cours (avant : tous mois confondus) et masquées pour un
+    invité. Les lignes affichées correspondent donc au total.
+- **Mois en cours** : les crédits déjà effacés reviennent à la prochaine
+  vérification d'intégrité (lancement ou retour au premier plan), testé.
+  Conditions : événement daté du mois en cours, toujours marqué appliqué,
+  et toujours lié à la catégorie.
+- **Mois déjà archivés (non réparés, décision de Maëlys)** : ceux archivés
+  à partir de septembre (vérification d'intégrité depuis le 2026-09-01,
+  réconciliation depuis le 2026-09-17) ont pu perdre ces montants. Leurs
+  snapshots les sous-estiment. Avant septembre, ils étaient conservés
+  (cas « Loisir » : 20 € en août).
+- **Limite connue** : un invité converti en vrai compte garde les
+  événements du seed. Dans son premier mois, ces montants seront comptés
+  deux fois (transactions + événements).
+- **Tests** : `__tests__/archivagePonctuelles.test.ts` (archivage,
+  invité, récupération par la vérification d'intégrité).
+- **Statut** : **FAIT (2026-11-10)**.
 
 ### Analyse « Loisir » (Louis, `af94ba34…`) — `mois_comptage` en septembre
 

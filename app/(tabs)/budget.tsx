@@ -1258,13 +1258,19 @@ export default function Budget() {
           date: t.date,
           source: "transaction" as const,
         })),
-      ...objStore.evenements
+      // P091 : mêmes événements que ceux comptés dans `depense`
+      // (app/store.ts::montantEvenementsAppliquesDuMois) — du MOIS EN COURS
+      // uniquement (avant : tous mois confondus, un événement d'août
+      // apparaissait encore en novembre), jamais pour un compte invité
+      // (seed déjà compté en transactions).
+      ...(isGuest ? [] : objStore.evenements)
         .filter(
           (e) =>
             e.estFinancier &&
             e.montantApplique &&
             e.montant &&
-            e.categorieLiee === env.nom,
+            e.categorieLiee === env.nom &&
+            estDansMois(e.date, MOIS_ACTUEL, ANNEE_ACTUELLE),
         )
         .map((e) => ({
           id: e.id,

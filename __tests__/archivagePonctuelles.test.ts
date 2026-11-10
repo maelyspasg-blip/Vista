@@ -153,3 +153,72 @@ describe("archivage — catégories ponctuelles d'un mois passé", () => {
     expect(apres.enveloppes.find((e) => e.id === "env-garagiste")?.depense).toBe(120);
   });
 });
+
+// P091 (2026-11-10) : le montant d'un événement Planning appliqué sur une
+// Variable n'est plus effacé par la réconciliation (transactions SEULES) —
+// sauf compte invité, dont le seed le compte déjà dans des transactions.
+describe("archivage — événements Planning appliqués sur une Variable", () => {
+  const preparer = (estAnonyme: boolean) =>
+    __testArchivage.definirEtatPourTest({
+      userId: "test-user-id",
+      estAnonyme,
+      dernierMoisArchive: null,
+      epargneMois: 0,
+      objectifs: [],
+      historiquesMois: [],
+      argentDisponibleReportAuto: false,
+      transactions: [
+        { id: "t1", nom: "Marché", montant: 50, enveloppeId: "env-courses", date: "2026-09-10" },
+      ],
+      evenements: [
+        { id: "ev1", nom: "Courses Lidl", date: "2026-09-20", estFinancier: true, montant: 30, categorieLiee: "Courses", montantApplique: true },
+        // Autre mois : jamais compté en septembre.
+        { id: "ev2", nom: "Courses août", date: "2026-08-20", estFinancier: true, montant: 99, categorieLiee: "Courses", montantApplique: true },
+      ] as unknown as ReturnType<typeof __testArchivage.obtenirEtatPourTest>["evenements"],
+      enveloppes: [
+        enveloppe({ id: "env-courses", nom: "Courses", type: "Variable", depense: 80, budget: 300, recurrente: true }),
+      ],
+    });
+
+  it("le snapshot garde transactions + événement du mois (80 €)", async () => {
+    preparer(false);
+    await __testArchivage.archiverMoisActuelInterneCoeur(8, 2026);
+    const sept = __testArchivage.obtenirEtatPourTest().historiquesMois.find((s) => s.mois === 8);
+    expect(sept?.enveloppes.find((e) => e.id === "env-courses")?.depense).toBe(80);
+    expect(sept?.totalDepense).toBe(80);
+  });
+
+  it("compte invité : événement non additionné (seed déjà compté en transactions)", async () => {
+    preparer(true);
+    await __testArchivage.archiverMoisActuelInterneCoeur(8, 2026);
+    const sept = __testArchivage.obtenirEtatPourTest().historiquesMois.find((s) => s.mois === 8);
+    expect(sept?.enveloppes.find((e) => e.id === "env-courses")?.depense).toBe(50);
+  });
+});
+
+describe("vérification d'intégrité — montants d'événements déjà effacés (P091)", () => {
+  const maintenant = new Date();
+  const prefixe = `${maintenant.getFullYear()}-${String(maintenant.getMonth() + 1).padStart(2, "0")}`;
+
+  it("retrouve le crédit d'un événement appliqué ce mois-ci (50 → 80)", async () => {
+    __testArchivage.definirEtatPourTest({
+      userId: "test-user-id",
+      estAnonyme: false,
+      transactions: [
+        { id: "t1", nom: "Marché", montant: 50, enveloppeId: "env-courses", date: `${prefixe}-02` },
+      ],
+      evenements: [
+        { id: "ev1", nom: "Courses Lidl", date: `${prefixe}-01`, estFinancier: true, montant: 30, categorieLiee: "Courses", montantApplique: true },
+      ] as unknown as ReturnType<typeof __testArchivage.obtenirEtatPourTest>["evenements"],
+      enveloppes: [
+        // Crédit de 30 € déjà effacé par une ancienne vérification.
+        enveloppe({ id: "env-courses", nom: "Courses", type: "Variable", depense: 50, budget: 300, recurrente: true }),
+        enveloppe({ id: "env-autre", nom: "Autre", type: "Variable", depense: 0, budget: 10, recurrente: true }),
+      ],
+    });
+    await __testArchivage.verifierIntegriteDepensesInterne();
+    expect(
+      __testArchivage.obtenirEtatPourTest().enveloppes.find((e) => e.id === "env-courses")?.depense,
+    ).toBe(80);
+  });
+});
