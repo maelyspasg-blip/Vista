@@ -3983,9 +3983,9 @@ order by user_id, mois_snap, nom;
   réconciliation depuis le 2026-09-17) ont pu perdre ces montants. Leurs
   snapshots les sous-estiment. Avant septembre, ils étaient conservés
   (cas « Loisir » : 20 € en août).
-- **Limite connue** : un invité converti en vrai compte garde les
-  événements du seed. Dans son premier mois, ces montants seront comptés
-  deux fois (transactions + événements).
+- **Limite levée par P093** : l'exception « session anonyme » est
+  remplacée par le drapeau `est_demo` sur les événements du seed, ce qui
+  couvre aussi les invités convertis.
 - **Tests** : `__tests__/archivagePonctuelles.test.ts` (archivage,
   invité, récupération par la vérification d'intégrité).
 - **Statut** : **FAIT (2026-11-10)**.
@@ -4002,6 +4002,38 @@ order by user_id, mois_snap, nom;
   - la modale d'édition d'Aperçu (`!e.moisComptage` → mois courant).
   Aucun chemin ne réécrit un `mois_comptage` déjà renseigné. Pas de bug
   actif : c'est un reliquat de données antérieures à la fonctionnalité.
+### P093 — 🟠 Événements de démo comptés deux fois après conversion d'un invité (2026-11-10)
+
+- **Constat** : depuis P091, un invité converti en vrai compte (parcours
+  d'inscription, données conservées) aurait vu, pendant son mois de
+  création, le montant des événements de démo compté deux fois. Exemple :
+  Alimentation 180 → 235 €. Le seed compte déjà ces montants dans ses
+  transactions d'exemple.
+- **Décision de Maëlys** : corriger la source plutôt que garder une
+  exception dans le calcul.
+- **Correction** :
+  - migration `20261110130000_evenements_est_demo.sql` (**à exécuter
+    AVANT la mise à disposition du build**) :
+    - contrôle bloquant sur `evenements.created_at` et
+      `enveloppes.created_at` ;
+    - colonne `est_demo` (défaut false) ;
+    - `setup_guest_account()` recréée à l'identique de `20260830110000`,
+      avec `est_demo = true` sur ses 14 événements ;
+    - réparation étroite : drapeau seul, posé sur les 6 événements
+      financiers du seed (triplet exact nom/montant/catégorie), sur les
+      comptes portant la signature « Téléphone & Internet » Fixe non
+      répétée, et créés à moins de 5 minutes de cette catégorie (protège
+      un vrai loyer de 700 € saisi plus tard) ;
+  - app :
+    - `montantEvenementsAppliquesDuMois` et les lignes du détail de
+      catégorie ignorent `estDemo` ;
+    - l'exception « session anonyme » (`etat.estAnonyme`) est supprimée ;
+    - un événement de démo dont l'utilisateur modifie le montant ou la
+      catégorie devient le sien (`est_demo = false`).
+- **Tests** : `__tests__/archivagePonctuelles.test.ts` mis à jour.
+- **Statut** : **FAIT (2026-11-10)**, migration à exécuter avant le
+  build.
+
 ### P092 — 🟡 Lignes à 0 € sans information à l'affichage (2026-11-10)
 
 - **Diagnostic P086 v2 (Maëlys)** : 8 lignes fantômes à 0 €, sur 2 comptes,

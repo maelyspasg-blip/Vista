@@ -277,6 +277,12 @@ export type Evenement = {
   touteLaJournee?: boolean;
   notifierActif?: boolean;
   montantApplique?: boolean;
+  // P093 : événement créé par le seed des comptes invités
+  // (setup_guest_account) — son montant est déjà compté dans les
+  // transactions d'exemple, jamais additionné par
+  // montantEvenementsAppliquesDuMois. Repasse à false dès que l'utilisateur
+  // modifie son montant/sa catégorie (cf. modifierEvenement).
+  estDemo?: boolean;
   // Mode Planning partagé : "commun" (défaut serveur) rend l'événement
   // visible par le partenaire et modifiable/supprimable par les deux ;
   // "personnel" reste visible du partenaire SAUF si celui-ci a activé
@@ -362,10 +368,6 @@ type EtatStore = {
   // avant que ce listener n'ait reçu son premier événement). null tant que
   // l'état d'auth n'est pas encore connu OU si l'utilisateur est déconnecté.
   userId: string | null;
-  // P091 : compte invité (session anonyme) — cf. RÈGLE sur
-  // montantEvenementsAppliquesDuMois. Alimenté par le même listener que
-  // userId, jamais ailleurs.
-  estAnonyme: boolean;
   // Même source unique que userId ci-dessus (posé par le même listener
   // onAuthStateChange, jamais recalculé ailleurs) — `session.user.created_at`
   // est toujours renseigné par Supabase Auth (y compris pour un compte
@@ -448,7 +450,6 @@ type EtatStore = {
 // qu'un nouveau compte ne charge ses propres données, jamais après.
 const ETAT_INITIAL: EtatStore = {
   userId: null,
-  estAnonyme: false,
   dateCreationCompte: null,
   objectifs: [],
   epargneMois: 0,
@@ -543,7 +544,6 @@ supabase.auth.onAuthStateChange((evenement, session) => {
   }
   setEtat({
     userId: session?.user?.id ?? null,
-    estAnonyme: !!session?.user?.is_anonymous,
     dateCreationCompte: session?.user?.created_at ?? null,
   });
 });
@@ -598,15 +598,15 @@ function estTitulaireDuNom(env: Enveloppe, nom: string): boolean {
 // chaque calcul : supprimer/modifier l'événement se répercute donc tout
 // seul. Mois de l'événement = mois du calcul ; seule la catégorie
 // titulaire du nom CE mois-là est concernée (cf. estTitulaireDuNom).
-// EXCEPTION — comptes invités (session anonyme) : le seed
-// (setup_guest_account) compte déjà le montant de ses événements dans des
-// transactions (Courses/Médecin/Netflix), les additionner les doublerait.
+// Événements de démo (P093, `estDemo`, seed des comptes invités) jamais
+// comptés : leur montant est déjà dans les transactions d'exemple — y
+// compris après conversion de l'invité en vrai compte (remplace
+// l'exception "session anonyme" de P091).
 function montantEvenementsAppliquesDuMois(
   env: Enveloppe,
   annee: number,
   mois: number,
 ): number {
-  if (etat.estAnonyme) return 0;
   if (!nomReserveParInterne(env, annee, mois)) return 0;
   const prefixe = `${annee}-${String(mois + 1).padStart(2, "0")}`;
   return etat.evenements
@@ -614,6 +614,7 @@ function montantEvenementsAppliquesDuMois(
       (ev) =>
         ev.estFinancier &&
         ev.montantApplique &&
+        !ev.estDemo &&
         !!ev.montant &&
         ev.categorieLiee === env.nom &&
         ev.date.startsWith(prefixe),
@@ -1092,6 +1093,8 @@ type EvenementRow = {
   notifier_actif: boolean | null;
   montant_applique: boolean | null;
   visibilite: string | null;
+  // Absente tant que la migration 20261110130000 n'est pas exécutée.
+  est_demo?: boolean | null;
 };
 
 function heureDepuisColonneSupabase(heure: string): string {
@@ -1126,6 +1129,7 @@ function evenementDepuisLigne(l: EvenementRow): Evenement {
     notifierActif: l.notifier_actif ?? undefined,
     montantApplique: l.montant_applique ?? undefined,
     visibilite: l.visibilite === "personnel" ? "personnel" : "commun",
+    estDemo: l.est_demo === true,
   };
 }
 
@@ -4731,6 +4735,17 @@ export function useObjectifs() {
         "montant" in champs ||
         "categorieLiee" in champs ||
         "date" in champs;
+
+      // P093 : un événement de démo dont l'utilisateur change le montant ou
+      // la catégorie devient le sien — compté normalement ensuite.
+      if (ancien?.estDemo && ("montant" in champs || "categorieLiee" in champs)) {
+        colonnes.est_demo = false;
+        setEtat({
+          evenements: etat.evenements.map((e) =>
+            e.id === id ? { ...e, estDemo: false } : e,
+          ),
+        });
+      }
 
       if (ancien?.montantApplique && champsFinanciers) {
         if (

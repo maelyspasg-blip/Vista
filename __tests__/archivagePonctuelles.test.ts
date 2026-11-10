@@ -156,12 +156,11 @@ describe("archivage — catégories ponctuelles d'un mois passé", () => {
 
 // P091 (2026-11-10) : le montant d'un événement Planning appliqué sur une
 // Variable n'est plus effacé par la réconciliation (transactions SEULES) —
-// sauf compte invité, dont le seed le compte déjà dans des transactions.
+// sauf événement de démo (P093, est_demo), déjà compté en transactions.
 describe("archivage — événements Planning appliqués sur une Variable", () => {
-  const preparer = (estAnonyme: boolean) =>
+  const preparer = (estDemo: boolean) =>
     __testArchivage.definirEtatPourTest({
       userId: "test-user-id",
-      estAnonyme,
       dernierMoisArchive: null,
       epargneMois: 0,
       objectifs: [],
@@ -171,7 +170,7 @@ describe("archivage — événements Planning appliqués sur une Variable", () =
         { id: "t1", nom: "Marché", montant: 50, enveloppeId: "env-courses", date: "2026-09-10" },
       ],
       evenements: [
-        { id: "ev1", nom: "Courses Lidl", date: "2026-09-20", estFinancier: true, montant: 30, categorieLiee: "Courses", montantApplique: true },
+        { id: "ev1", nom: "Courses Lidl", date: "2026-09-20", estFinancier: true, montant: 30, categorieLiee: "Courses", montantApplique: true, estDemo },
         // Autre mois : jamais compté en septembre.
         { id: "ev2", nom: "Courses août", date: "2026-08-20", estFinancier: true, montant: 99, categorieLiee: "Courses", montantApplique: true },
       ] as unknown as ReturnType<typeof __testArchivage.obtenirEtatPourTest>["evenements"],
@@ -188,7 +187,7 @@ describe("archivage — événements Planning appliqués sur une Variable", () =
     expect(sept?.totalDepense).toBe(80);
   });
 
-  it("compte invité : événement non additionné (seed déjà compté en transactions)", async () => {
+  it("événement de démo (seed invité, aussi après conversion) : non additionné", async () => {
     preparer(true);
     await __testArchivage.archiverMoisActuelInterneCoeur(8, 2026);
     const sept = __testArchivage.obtenirEtatPourTest().historiquesMois.find((s) => s.mois === 8);
@@ -203,7 +202,6 @@ describe("vérification d'intégrité — montants d'événements déjà effacé
   it("retrouve le crédit d'un événement appliqué ce mois-ci (50 → 80)", async () => {
     __testArchivage.definirEtatPourTest({
       userId: "test-user-id",
-      estAnonyme: false,
       transactions: [
         { id: "t1", nom: "Marché", montant: 50, enveloppeId: "env-courses", date: `${prefixe}-02` },
       ],
