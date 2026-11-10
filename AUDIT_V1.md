@@ -3846,6 +3846,29 @@ order by s.user_id, s.annee, s.mois;
     total divergent. Une RPC atomique demanderait une migration.
 - **Statut** : **FAIT (2026-11-10)**.
 
+### P088 — 🟠 Ratio personnalisé : versions mélangées et auteur inconnu (2026-11-10)
+
+- **Contexte** : P080 changeait le sens de la valeur stockée côté client.
+  Deux problèmes restaient :
+  - une valeur déjà enregistrée était ambiguë (auteur inconnu) ;
+  - une ancienne version de l'app continuerait d'écrire avec l'ancien sens.
+- **Diagnostic de Maëlys** : aucun espace en mode personnalisé
+  (0 sur 39), donc rien à convertir aujourd'hui.
+- **Correction** :
+  - migration `20261110120000_ratio_part_invite_trigger.sql` (**à
+    exécuter**) : colonne `ratio_part_invite` (part absolue de l'invité) et
+    trigger `BEFORE UPDATE OF ratio_personnalise`, qui la déduit de
+    l'auteur (`auth.uid()`, rôle dans l'espace) à chaque écriture, quelle
+    que soit la version de l'app. Le dernier réglage gagne toujours ;
+  - client : lecture de `ratio_part_invite` convertie selon le rôle. Si la
+    colonne est vide, l'ancienne valeur est lue comme avant P080 ;
+    l'écriture reprend « part de mon partenaire », sans conversion côté
+    client (le trigger s'en charge) ;
+  - `select("*")` : l'app fonctionne avant comme après la migration.
+- **Limite** : un téléphone resté en ancienne version garde l'affichage
+  asymétrique d'avant P080 jusqu'à sa mise à jour.
+- **Statut** : **FAIT (2026-11-10)**, migration à exécuter.
+
 ### P085 — 🔵 Choix du sort des dépenses à la suppression d'une catégorie (2026-11-10)
 
 - **Demande** : quand une catégorie Variable contient des dépenses ce

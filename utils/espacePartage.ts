@@ -107,6 +107,11 @@ export type EtatEspacePartage =
       prenomPartenaire: string | null;
       modeBalance: ModeBalance;
       ratioPersonnalise: number;
+      // P088 : part du membre invité (absolue), remplie par le trigger
+      // trg_maj_ratio_part_invite — null tant que personne n'a réglé le
+      // ratio depuis la migration 20261110120000 (ou si elle n'est pas
+      // encore exécutée).
+      ratioPartInvite: number | null;
     }
   // RÈGLE À NE JAMAIS CASSER — "ERREUR" DISTINCT DE `null` (revue
   // code-reviewer du 2026-09-18, ferme un bug trouvé lors de l'implémentation
@@ -486,9 +491,12 @@ export async function getMembreEspace(): Promise<EtatEspacePartage | null> {
     // Défaut "50_50"/0.5 si la colonne est absente/invalide (compte créé
     // avant cette migration, ou valeur inattendue) — jamais de crash sur une
     // valeur de mode non reconnue.
+    // P088 : select("*") plutôt qu'une liste de colonnes — ratio_part_invite
+    // n'existe qu'après la migration 20261110120000 ; nommer une colonne
+    // absente ferait échouer TOUTE la lecture (mode retombant à 50/50).
     const { data: espaceRow, error: erreurEspaceModeBalance } = await supabase
       .from("espaces_partages")
-      .select("mode_balance, ratio_personnalise")
+      .select("*")
       .eq("id", espaceId)
       .maybeSingle();
 
@@ -508,6 +516,10 @@ export async function getMembreEspace(): Promise<EtatEspacePartage | null> {
       typeof espaceRow?.ratio_personnalise === "number"
         ? espaceRow.ratio_personnalise
         : 0.5;
+    const ratioPartInvite =
+      typeof espaceRow?.ratio_part_invite === "number"
+        ? espaceRow.ratio_part_invite
+        : null;
 
     return {
       statut: "actif",
@@ -523,6 +535,7 @@ export async function getMembreEspace(): Promise<EtatEspacePartage | null> {
       prenomPartenaire: autreMembre?.prenom ?? null,
       modeBalance,
       ratioPersonnalise,
+      ratioPartInvite,
     };
   } catch (e) {
     console.error("getMembreEspace a échoué :", e);
