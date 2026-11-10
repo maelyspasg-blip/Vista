@@ -3657,6 +3657,21 @@ Gabarit :
 - **Tests** : `__tests__/calculerCommun.test.ts`.
 - **Statut** : **FAIT (2026-11-10)**.
 
+### P081 — 🟠 Entrée restée « reçue » après report de sa date (2026-11-10)
+
+- **Constat** : une CAF datée du 1er novembre (donc reçue), redatée au 5,
+  restait affichée comme « reçue ».
+- **Cause** : le statut se lit sur `depense !== 0`
+  (`statutAffichageEntree`). L'enregistrement de la modale ne changeait
+  que `dateFixe`, et remettait au passage `payee` à `undefined` pour toute
+  Entrée.
+- **Correction** (`sauvegarderEnveloppe`, Aperçu) : une date reportée dans
+  le futur remet l'entrée « à venir » (`depense = 0`, `payee = false`). Une
+  date ramenée à aujourd'hui ou avant est remise « reçue » par
+  `verifierEcheancesFixes`, comme à la création. Si la date ne change pas,
+  `payee` est conservé.
+- **Statut** : **FAIT (2026-11-10)**.
+
 ## 3. Vision individuelle — parcours principaux
 
 ### 3.1 Aperçu (`app/(tabs)/index.tsx`)

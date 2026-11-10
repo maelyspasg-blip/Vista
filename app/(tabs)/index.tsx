@@ -1243,11 +1243,29 @@ export default function Dashboard() {
     if (nouveauNom && nouveauNom !== enveloppeEnEdition.nom) {
       objStore.renommerCategoriePartout(enveloppeEnEdition.nom, nouveauNom);
     }
+    // RÈGLE À NE JAMAIS CASSER — STATUT D'UNE ENTRÉE RECALCULÉ AU
+    // CHANGEMENT DE DATE (P081, 2026-11-10) : le statut "reçue" se lit sur
+    // `depense !== 0` (utils/budget.ts::statutAffichageEntree), posé par
+    // verifierEcheancesFixes dès que la date est atteinte. Repousser la
+    // date dans le futur doit donc remettre l'entrée "à venir" (depense 0,
+    // payee false) — sinon une CAF reçue le 1er, décalée au 5, restait
+    // "reçue". Date ramenée à aujourd'hui/passé : verifierEcheancesFixes la
+    // remet "reçue" au prochain passage, exactement comme à la création.
+    // Date inchangée : payee conservé (avant, toute édition d'une Entrée
+    // le remettait à undefined malgré un montant reçu).
+    const aujourdhuiEdition = new Date();
+    aujourdhuiEdition.setHours(0, 0, 0, 0);
+    const entreeRepasseeAVenir =
+      typeTemp === "Entrée" &&
+      !!dateTemp &&
+      dateTemp !== enveloppeEnEdition.dateFixe &&
+      parseDateFixeLocale(dateTemp) > aujourdhuiEdition;
     setEnveloppes(
       enveloppes.map((e) =>
         e.id === enveloppeEnEdition.id
           ? {
               ...e,
+              ...(entreeRepasseeAVenir ? { depense: 0 } : {}),
               nom: nouveauNom || e.nom,
               budget: parseMontant(budgetTemp) || 0,
               couleur: couleurTemp,
@@ -1271,7 +1289,16 @@ export default function Dashboard() {
                 typeTemp === "Fixe" || typeTemp === "Entrée"
                   ? dateTemp
                   : undefined,
-              payee: typeTemp === "Fixe" ? (e.payee ?? false) : undefined,
+              payee:
+                typeTemp === "Fixe"
+                  ? (e.payee ?? false)
+                  : typeTemp === "Entrée"
+                    ? entreeRepasseeAVenir
+                      ? false
+                      : e.type === "Entrée"
+                        ? e.payee
+                        : undefined
+                    : undefined,
               repeteChaqueMois:
                 typeTemp === "Fixe" || typeTemp === "Entrée"
                   ? repeteChaqueMoisTemp
