@@ -19,6 +19,7 @@ import { SynchronisationBanner } from "../SynchronisationBanner";
 import { SyncErrorBanner } from "../SyncErrorBanner";
 import { useObjectifs } from "../store";
 import { useTheme } from "../ThemeContext";
+import { useEstBureauWeb } from "../useTablette";
 
 const INTERVALLE_VERIFICATION_MS = 60000;
 
@@ -36,12 +37,17 @@ function TabsNavigator() {
   const { echelleTexte } = useAccessibilite();
   const { swipeOngletsActif } = usePagerSwipe();
   const insets = useSafeAreaInsets();
+  // Bureau web : tab bar remplacée par la sidebar (components/SidebarWeb.tsx,
+  // montée par app/_layout.tsx) et swipe désactivé (glisser à la souris
+  // changerait d'onglet par erreur) — cf. RÈGLE dans app/useTablette.ts.
+  const estBureauWeb = useEstBureauWeb();
 
   return (
     <MaterialTopTabs
       tabBarPosition="bottom"
+      tabBar={estBureauWeb ? () => null : undefined}
       screenOptions={{
-        swipeEnabled: swipeOngletsActif,
+        swipeEnabled: swipeOngletsActif && !estBureauWeb,
         tabBarShowIcon: true,
         tabBarIndicatorStyle: { height: 0 },
         tabBarStyle: {

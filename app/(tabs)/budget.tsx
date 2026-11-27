@@ -4,7 +4,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -38,7 +38,11 @@ import { useGuest } from "../GuestContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
 import { bloquerSiInvite } from "../guestGate";
-import { styleModaleTablette, useEstTablette } from "../useTablette";
+import {
+  styleModaleTablette,
+  useEstBureauWeb,
+  useEstTablette,
+} from "../useTablette";
 import { PALETTE_COULEURS } from "../ColorPicker";
 import { couleurLaPlusDistincte } from "../../utils/couleurs";
 import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
@@ -67,6 +71,8 @@ import { TextInput } from "../TexteInput";
 import { CartesCategoriesSupprimees } from "../CartesCategoriesSupprimees";
 import { VueMoisArchive } from "../VueMoisArchive";
 import { BarreProgression, useLargeurAnimee } from "../BarreProgression";
+import { MontantFixe } from "../../components/MontantFixe";
+import { ConteneurLargeurBureau } from "../../components/ConteneurLargeurBureau";
 import { BoutonPrincipal } from "../BoutonPrincipal";
 import { CibleTutoriel, useCiblesTutoriel } from "../CibleTutoriel";
 import {
@@ -178,9 +184,27 @@ function formaterDateLongue(dateISO: string): string {
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
 }
 
+// RÈGLE À NE JAMAIS CASSER — BUREAU WEB UNIQUEMENT (2026-11-27) : grille 2
+// colonnes des cartes catégorie (cellules à 48%, styles.envCardBureau).
+// Hors bureau web : simple fragment, AUCUNE vue native ajoutée — la liste
+// mobile reste strictement identique. alignItems "flex-start" : déplier
+// une carte ne doit jamais étirer sa voisine de rangée.
+function GrilleCategoriesBureau({
+  actif,
+  children,
+}: {
+  actif: boolean;
+  children: ReactNode;
+}) {
+  if (!actif) return <>{children}</>;
+  return <View style={styles.grilleCategoriesBureau}>{children}</View>;
+}
+
 export default function Budget() {
   const objStore = useObjectifs();
   const estTablette = useEstTablette();
+  // Bureau web : cf. RÈGLE "MODE BUREAU WEB", app/useTablette.ts.
+  const estBureauWeb = useEstBureauWeb();
   const { isGuest } = useGuest();
   const {
     estDansUnEspace,
@@ -562,7 +586,11 @@ export default function Budget() {
     return (
       <View
         key={item.id}
-        style={[styles.envCard, { backgroundColor: item.couleur + "22", borderColor: "transparent" }]}
+        style={[
+          styles.envCard,
+          estBureauWeb && styles.envCardBureau,
+          { backgroundColor: item.couleur + "22", borderColor: "transparent" },
+        ]}
       >
         <View style={styles.envRow}>
           <View style={styles.envNomRow}>
@@ -601,17 +629,27 @@ export default function Budget() {
             )}
           </View>
           <View style={styles.envRowRight}>
-            <Text style={[styles.envMontant, { color: item.couleur }]}>
-              {/* P082 : une Entrée est un montant simple, jamais une jauge. */}
-              {item.type === "Entrée"
-                ? item.depense !== 0
-                  ? `+${formaterMontant(item.depense)} €`
-                  : `${formaterMontant(item.budget)} € prévus`
-                : `${formaterMontant(item.depense)} € / ${formaterMontant(item.budget)} €`}
-            </Text>
+            {/* Fixe : statut binaire, jamais une jauge (components/MontantFixe.tsx). */}
+            {item.type === "Fixe" ? (
+              <MontantFixe
+                env={item}
+                couleurMontant={item.couleur}
+                couleurPayee={C.vertText}
+                couleurAttente={C.texteMuted}
+              />
+            ) : (
+              <Text style={[styles.envMontant, { color: item.couleur }]}>
+                {/* P082 : une Entrée est un montant simple, jamais une jauge. */}
+                {item.type === "Entrée"
+                  ? item.depense !== 0
+                    ? `+${formaterMontant(item.depense)} €`
+                    : `${formaterMontant(item.budget)} € prévus`
+                  : `${formaterMontant(item.depense)} € / ${formaterMontant(item.budget)} €`}
+              </Text>
+            )}
           </View>
         </View>
-        {item.type !== "Entrée" && (
+        {item.type === "Variable" && (
           <BarreProgression
             pourcentage={pct}
             couleur={item.couleur}
@@ -1328,6 +1366,9 @@ export default function Budget() {
         id={idCibleTutoriel}
         onMesure={mesurerCibleTutoriel}
         cleFocus={cleFocusTutoriel}
+        // Bureau web : la cellule de grille est ce wrapper (une View), pas
+        // la carte elle-même — cf. GrilleCategoriesBureau.
+        style={estBureauWeb ? styles.envCardBureau : undefined}
       >
       <Animated.View
         style={[
@@ -1353,20 +1394,33 @@ export default function Budget() {
               </Text>
             </View>
             <View style={styles.envRowRight}>
-              <Text style={[styles.envMontant, { color: env.couleur }]}>
-                {formaterMontant(env.depense)} € / {formaterMontant(env.budget)} €
-              </Text>
+              {/* Fixe : statut binaire payée/prévue, jamais une jauge —
+                  cf. RÈGLE dans components/MontantFixe.tsx (2026-11-19). */}
+              {env.type === "Fixe" ? (
+                <MontantFixe
+                  env={env}
+                  couleurMontant={env.couleur}
+                  couleurPayee={C.vertText}
+                  couleurAttente={C.texteMuted}
+                />
+              ) : (
+                <Text style={[styles.envMontant, { color: env.couleur }]}>
+                  {formaterMontant(env.depense)} € / {formaterMontant(env.budget)} €
+                </Text>
+              )}
               <Text style={[styles.chevron, { color: env.couleur }]}>
                 {estOuverte ? "▾" : "▸"}
               </Text>
             </View>
           </View>
-          <BarreProgression
-            pourcentage={pct}
-            couleur={env.couleur}
-            couleurFond={C.separateur}
-            hauteur={6}
-          />
+          {env.type !== "Fixe" && (
+            <BarreProgression
+              pourcentage={pct}
+              couleur={env.couleur}
+              couleurFond={C.separateur}
+              hauteur={6}
+            />
+          )}
           {montantMoisPrecedent !== null && deltaMoisPrecedent !== null && (
             <View style={styles.envDeltaRow}>
               <Text style={[styles.envDeltaTexte, { color: C.texteMuted }]}>
@@ -1712,94 +1766,17 @@ export default function Budget() {
     );
   };
 
-  return (
-    <View style={[styles.container, { backgroundColor: C.fondPage }]}>
-      <View style={[styles.header, { backgroundColor: C.fondPage }]}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <View>
-          <Text style={[styles.titre, { color: C.texte }]}>Budget</Text>
-          <CibleTutoriel
-            id="mois"
-            onMesure={mesurerCibleTutoriel}
-            cleFocus={cleFocusTutoriel}
-          >
-          <View style={styles.selecteurMoisRow}>
-            <TouchableOpacity
-              onPress={() => allerAuMois(indexMois - 1)}
-              disabled={indexMois === 0}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityRole="button"
-              accessibilityLabel="Mois précédent"
-            >
-              <Ionicons
-                name="chevron-back"
-                size={16}
-                color={indexMois === 0 ? C.separateur : C.texteMuted}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setModalMoisVisible(true)}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.sousTitre, { color: C.texteMuted }]}>
-                {MOIS_LABELS[moisAffiche.mois]} {moisAffiche.annee} ▾
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => allerAuMois(indexMois + 1)}
-              disabled={indexMois === moisDisponibles.length - 1}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityRole="button"
-              accessibilityLabel="Mois suivant"
-            >
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color={
-                  indexMois === moisDisponibles.length - 1
-                    ? C.separateur
-                    : C.texteMuted
-                }
-              />
-            </TouchableOpacity>
-          </View>
-          </CibleTutoriel>
-        </View>
-        <SwitcherEspacePartage />
-        </View>
-      </View>
-
-
-      {!moisAffiche.estActuel ? (
-        <ScrollView showsVerticalScrollIndicator={false}>
-          <VueMoisArchive
-            mois={moisAffiche.mois}
-            annee={moisAffiche.annee}
-            onAjouterDepense={() =>
-              ouvrirAjoutMoisPasse(moisAffiche.mois, moisAffiche.annee)
-            }
-            onModifierDepense={(ligne, enveloppeId) =>
-              ouvrirEditionTransaction({ ...ligne, source: "transaction" }, enveloppeId)
-            }
-            onSupprimerDepense={(ligne) =>
-              confirmerSuppressionTransaction(ligne.nom, ligne.montant, ligne.id)
-            }
-          />
-        </ScrollView>
-      ) : (
-      <ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        onScroll={gererScrollTutoriel}
-        scrollEventThrottle={16}
-        refreshControl={
-          <RefreshControl
-            refreshing={rafraichissementEnCours}
-            onRefresh={gererRafraichissement}
-            tintColor={C.accent}
-          />
-        }
-      >
+  // RÈGLE À NE JAMAIS CASSER — BLOCS DE BUDGET RÉORGANISÉS EN BUREAU WEB
+  // (2026-11-27) : fonctions de rendu (pas des constantes JSX), appelées
+  // uniquement dans la branche "mois actuel" plus bas. Mobile : appelées
+  // dans l'ordre d'origine (catégories, entrées reçues, autres dépenses,
+  // à venir), aucune vue ajoutée. Bureau web : 2 colonnes — gauche
+  // synthèse/astuce/catégories, droite à venir/entrées/autres dépenses.
+  // positionAutresDepenses (onLayout) reste juste en bureau web : la
+  // rangée 2 colonnes est le premier enfant du ScrollView, donc un y
+  // mesuré dans la colonne de droite = y dans le contenu scrollé.
+  const rendreColonneCategories = () => (
+        <>
         <View
           style={[
             styles.heroCard,
@@ -2143,11 +2120,22 @@ export default function Budget() {
             cleFocus={cleFocusTutoriel}
           >
           <TouchableOpacity
-            style={[styles.btnAjouter, { backgroundColor: C.accentLight }]}
+            // Bureau web : violet = couleur des actions (décision du
+            // 2026-11-27, même style que "+ Ajouter" d'Aperçu). Mobile : teal,
+            // inchangé.
+            style={[
+              styles.btnAjouter,
+              { backgroundColor: estBureauWeb ? C.purpleLight : C.accentLight },
+            ]}
             onPress={() => ouvrirAjout()}
             activeOpacity={0.7}
           >
-            <Text style={[styles.btnAjouterTexte, { color: C.accentText }]}>
+            <Text
+              style={[
+                styles.btnAjouterTexte,
+                { color: estBureauWeb ? C.purple : C.accentText },
+              ]}
+            >
               + Ajouter
             </Text>
           </TouchableOpacity>
@@ -2201,12 +2189,13 @@ export default function Budget() {
             </Text>
           </View>
         ) : (
-          <>
+          <GrilleCategoriesBureau actif={estBureauWeb}>
             {paiementsDuMois.map((p) => (
               <View
                 key={`paye-${p.id}`}
                 style={[
                   styles.envCard,
+                  estBureauWeb && styles.envCardBureau,
                   { backgroundColor: p.couleur + "22", borderColor: "transparent" },
                 ]}
               >
@@ -2232,7 +2221,7 @@ export default function Budget() {
             {affichagePartage
               ? categoriesFusionneesTriees.map(renderCarteCategoriePartagee)
               : categoriesAffichesTriees.map(renderCarteCategorie)}
-          </>
+          </GrilleCategoriesBureau>
         )}
 
         {/* RÈGLE : décision produit du 2026-09-18 (P052, suppression douce)
@@ -2244,7 +2233,10 @@ export default function Budget() {
         {!affichagePartage && (
           <CartesCategoriesSupprimees annee={ANNEE_ACTUELLE} mois={MOIS_ACTUEL} />
         )}
-
+        </>
+  );
+  const rendreBlocEntreesRecues = () => (
+        <>
         {entreesRecues.length > 0 && (
           <>
             <View style={[styles.sectionTitleAvecInfo, { marginTop: 20 }]}>
@@ -2283,7 +2275,10 @@ export default function Budget() {
             ))}
           </>
         )}
-
+        </>
+  );
+  const rendreBlocAutresDepenses = () => (
+        <>
         {autresDepensesPayees.length > 0 && (
           <View
             onLayout={(evt) => {
@@ -2325,7 +2320,10 @@ export default function Budget() {
             </View>
           </View>
         )}
-
+        </>
+  );
+  const rendreBlocAVenir = () => (
+        <>
         <Text
           style={[styles.sectionTitle, { color: C.texteMuted, marginTop: 8 }]}
         >
@@ -2481,10 +2479,144 @@ export default function Budget() {
             );
           })
         )}
+        </>
+  );
+
+  // Évaluée UNE seule fois (et seulement pour le mois actuel, comme avant
+  // la réorganisation) puis placée dans l'une OU l'autre disposition : un
+  // second appel dupliquerait l'avertissement react-hooks/refs déjà connu
+  // de renderCarteCategorie (getAnimFlash lit une ref).
+  const colonneCategories = moisAffiche.estActuel
+    ? rendreColonneCategories()
+    : null;
+
+  return (
+    <View
+      style={[
+        styles.container,
+        estBureauWeb && styles.containerBureau,
+        { backgroundColor: C.fondPage },
+      ]}
+    >
+      {/* Bureau web : header + contenu plafonnés à 1200px et centrés ;
+          mobile : simple fragment (cf. components/ConteneurLargeurBureau). */}
+      <ConteneurLargeurBureau actif={estBureauWeb} etirer>
+      <View
+        style={[
+          styles.header,
+          estBureauWeb && styles.headerBureau,
+          { backgroundColor: C.fondPage },
+        ]}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View>
+          <Text style={[styles.titre, { color: C.texte }]}>Budget</Text>
+          <CibleTutoriel
+            id="mois"
+            onMesure={mesurerCibleTutoriel}
+            cleFocus={cleFocusTutoriel}
+          >
+          <View style={styles.selecteurMoisRow}>
+            <TouchableOpacity
+              onPress={() => allerAuMois(indexMois - 1)}
+              disabled={indexMois === 0}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Mois précédent"
+            >
+              <Ionicons
+                name="chevron-back"
+                size={16}
+                color={indexMois === 0 ? C.separateur : C.texteMuted}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setModalMoisVisible(true)}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.sousTitre, { color: C.texteMuted }]}>
+                {MOIS_LABELS[moisAffiche.mois]} {moisAffiche.annee} ▾
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => allerAuMois(indexMois + 1)}
+              disabled={indexMois === moisDisponibles.length - 1}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Mois suivant"
+            >
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={
+                  indexMois === moisDisponibles.length - 1
+                    ? C.separateur
+                    : C.texteMuted
+                }
+              />
+            </TouchableOpacity>
+          </View>
+          </CibleTutoriel>
+        </View>
+        <SwitcherEspacePartage />
+        </View>
+      </View>
+
+
+      {!moisAffiche.estActuel ? (
+        <ScrollView showsVerticalScrollIndicator={false}>
+          <VueMoisArchive
+            mois={moisAffiche.mois}
+            annee={moisAffiche.annee}
+            onAjouterDepense={() =>
+              ouvrirAjoutMoisPasse(moisAffiche.mois, moisAffiche.annee)
+            }
+            onModifierDepense={(ligne, enveloppeId) =>
+              ouvrirEditionTransaction({ ...ligne, source: "transaction" }, enveloppeId)
+            }
+            onSupprimerDepense={(ligne) =>
+              confirmerSuppressionTransaction(ligne.nom, ligne.montant, ligne.id)
+            }
+          />
+        </ScrollView>
+      ) : (
+      <ScrollView
+        ref={scrollRef}
+        showsVerticalScrollIndicator={false}
+        onScroll={gererScrollTutoriel}
+        scrollEventThrottle={16}
+        refreshControl={
+          <RefreshControl
+            refreshing={rafraichissementEnCours}
+            onRefresh={gererRafraichissement}
+            tintColor={C.accent}
+          />
+        }
+      >
+        {estBureauWeb ? (
+          <View style={styles.bureauDeuxColonnes}>
+            <View style={styles.bureauColonneGauche}>
+              {colonneCategories}
+            </View>
+            <View style={styles.bureauColonneDroite}>
+              {rendreBlocAVenir()}
+              {rendreBlocEntreesRecues()}
+              {rendreBlocAutresDepenses()}
+            </View>
+          </View>
+        ) : (
+          <>
+            {colonneCategories}
+            {rendreBlocEntreesRecues()}
+            {rendreBlocAutresDepenses()}
+            {rendreBlocAVenir()}
+          </>
+        )}
 
         <View style={{ height: 30 }} />
       </ScrollView>
       )}
+      </ConteneurLargeurBureau>
 
       {Platform.OS === "ios" && (
         <InputAccessoryView nativeID={ACCESSORY_ID}>
@@ -2983,6 +3115,26 @@ export default function Budget() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 20 },
+  // Bureau web uniquement : marges plus larges, pas de barre de statut à
+  // dégager (marginTop 60 mobile).
+  containerBureau: { paddingHorizontal: 32 },
+  headerBureau: { marginTop: 24 },
+  // Bureau web uniquement (cf. RÈGLE "BLOCS DE BUDGET RÉORGANISÉS").
+  bureauDeuxColonnes: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 24,
+  },
+  bureauColonneGauche: { flex: 2, minWidth: 0 },
+  bureauColonneDroite: { flex: 1, minWidth: 260 },
+  // Bureau web uniquement (cf. GrilleCategoriesBureau).
+  grilleCategoriesBureau: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+  envCardBureau: { width: "48%" },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",

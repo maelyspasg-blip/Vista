@@ -1,4 +1,5 @@
-import { useWindowDimensions } from "react-native";
+import { Dimensions, Platform, useWindowDimensions } from "react-native";
+import { LARGEUR_SIDEBAR_WEB } from "../components/SidebarWeb";
 
 // RÈGLE À NE JAMAIS CASSER — SEUIL DE LARGEUR, PAS DE PLATEFORME : 768px est
 // la largeur logique du plus petit iPad en portrait (iPad mini) — tout ce
@@ -28,7 +29,58 @@ export function styleModaleTablette(
   estTablette: boolean,
   largeur: number = LARGEUR_MODALE_TABLETTE,
 ) {
+  // Web : maxWidth "100%" (2026-11-19) — en bureau web, cette fonction est
+  // aussi appelée DANS la colonne de contenu, désormais fluide (toute la
+  // largeur restante à droite de la sidebar ; écrans d'onboarding : 560px),
+  // où une largeur fixe débordait et rognait le contenu à gauche. Dans une
+  // modale (rendue sur toute la fenêtre), "100%" ne change rien. Natif :
+  // strictement inchangé.
   return estTablette
-    ? { width: largeur, maxWidth: largeur, alignSelf: "center" as const }
+    ? {
+        width: largeur,
+        maxWidth: Platform.OS === "web" ? ("100%" as const) : largeur,
+        alignSelf: "center" as const,
+      }
     : null;
+}
+
+// RÈGLE À NE JAMAIS CASSER — MODE BUREAU WEB (ajouté le 2026-11-19, demande
+// explicite "Vista sur ordinateur") : uniquement Platform.OS === "web" ET
+// fenêtre plus large que le seuil tablette. Dans ce mode, app/_layout.tsx
+// place TOUT le contenu dans une colonne fluide (toute la largeur à droite
+// de la sidebar) et remplace la tab bar du bas par une sidebar à gauche
+// (components/SidebarWeb.tsx). useEstTablette() reste vrai (les MODALES,
+// rendues sur toute la fenêtre, gardent leur centrage/largeur tablette,
+// c'est voulu). Mise en page À L'INTÉRIEUR des écrans (mise à jour du
+// 2026-11-27) : chaque écran décide explicitement via useEstBureauWeb() et
+// plafonne son contenu à 1200px (components/ConteneurLargeurBureau.tsx).
+// Aperçu et Budget : 2 colonnes + grille de catégories ; Planning : vue
+// Semaine par défaut, swipe désactivé ; Statistiques : tiroirs en 2
+// colonnes (ses marges tablette restent désactivées en bureau web). Jamais sur iPad/iPhone natif : comportement natif
+// strictement inchangé.
+
+export function estBureauWeb(largeurFenetre: number): boolean {
+  return Platform.OS === "web" && largeurFenetre > SEUIL_LARGEUR_TABLETTE;
+}
+
+export function useEstBureauWeb(): boolean {
+  const { width } = useWindowDimensions();
+  return estBureauWeb(width);
+}
+
+// Largeur réellement disponible pour le contenu d'un écran, figée au
+// chargement du module — UNIQUEMENT pour les constantes de module qui
+// utilisaient déjà Dimensions.get("window").width (ex. CHART_W dans
+// app/(tabs)/analytics.tsx), pour qu'elles ne débordent pas de la colonne
+// centrée en bureau web. Identique à Dimensions.get("window").width partout
+// ailleurs (natif, web étroit).
+export function largeurContenuInitiale(): number {
+  const { width } = Dimensions.get("window");
+  // Bureau web : plafonné à 1180 (2026-11-27) — colonne de contenu de 1200px
+  // (components/ConteneurLargeurBureau.tsx) moins ses marges, pour qu'aucun
+  // graphique dimensionné sur cette valeur ne déborde au-delà de ~1500px de
+  // fenêtre.
+  return estBureauWeb(width)
+    ? Math.min(width - LARGEUR_SIDEBAR_WEB, 1180)
+    : width;
 }

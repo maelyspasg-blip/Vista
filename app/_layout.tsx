@@ -4,7 +4,7 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import * as ExpoSplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Animated, Platform, StyleSheet } from "react-native";
+import { AppState, Animated, Platform, StyleSheet, View } from "react-native";
 import "react-native-gesture-handler";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import {
@@ -31,7 +31,9 @@ import {
 } from "./onboardingStorage";
 import { enregistrerPushToken, synchroniserRappelsSaisie } from "./notifications";
 import { SplashScreen } from "./SplashScreen";
-import { Theme, ThemeProvider } from "./ThemeContext";
+import { Theme, ThemeProvider, useTheme } from "./ThemeContext";
+import { useEstBureauWeb } from "./useTablette";
+import { SidebarWeb } from "../components/SidebarWeb";
 import { getThemeCache, setThemeCache } from "./themeStorage";
 import { PageTutoriel, TutorielContext, TutorielStatus } from "./TutorielContext";
 
@@ -69,8 +71,12 @@ type AccessibiliteInitiale = {
 
 function Navigateur() {
   const { reduireAnimations } = useAccessibilite();
+  const { couleurs: C } = useTheme();
+  const estBureauWeb = useEstBureauWeb();
+  const segments = useSegments();
+  const dansOnglets = segments[0] === "(tabs)";
 
-  return (
+  const pile = (
     <Stack
       screenOptions={{
         headerShown: false,
@@ -86,6 +92,29 @@ function Navigateur() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="profil" />
     </Stack>
+  );
+
+  // Natif / web étroit : strictement inchangé.
+  if (!estBureauWeb) return pile;
+
+  // RÈGLE À NE JAMAIS CASSER — BUREAU WEB (2026-11-19) : sidebar à gauche
+  // (onglets uniquement) + TOUT le contenu (onglets, profil, onboarding)
+  // dans une colonne centrée de LARGEUR_CONTENU_BUREAU_WEB px — cf. RÈGLE
+  // "MODE BUREAU WEB" dans app/useTablette.ts.
+  return (
+    <View style={[styles.bureau, { backgroundColor: C.fondPage }]}>
+      {dansOnglets && <SidebarWeb />}
+      <View style={styles.bureauZone}>
+        <View
+          style={[
+            styles.bureauColonne,
+            { borderColor: C.carteBorder, backgroundColor: C.fondPage },
+          ]}
+        >
+          {pile}
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -712,3 +741,14 @@ function RootLayoutInterne() {
     </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  bureau: { flex: 1, flexDirection: "row" },
+  bureauZone: { flex: 1 },
+  bureauColonne: {
+    flex: 1,
+    width: "100%",
+    borderLeftWidth: 1,
+    overflow: "hidden",
+  },
+});

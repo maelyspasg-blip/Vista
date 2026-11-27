@@ -296,6 +296,14 @@ export default function Inscription() {
                 2026-10-11).
                 Séparateur "ou" partagé, affiché dès qu'au moins un bouton
                 peut apparaître. */}
+            {/* Web (2026-11-19) : Apple/Google sont des modules natifs, jamais
+                affichés ici (gates iOS ci-dessous) — une mention discrète
+                indique où les trouver. */}
+            {!conversionEssai && Platform.OS === "web" && (
+              <Text style={[styles.mentionConnexionMobile, { color: C.texteMuted }]}>
+                La connexion via Apple ou Google est disponible sur l’app mobile.
+              </Text>
+            )}
             {!conversionEssai && (appleDisponible || Platform.OS === "ios") && (
               <>
                 <View style={styles.separateurConteneur}>
@@ -411,6 +419,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 1,
   },
+  mentionConnexionMobile: { fontSize: 12, textAlign: "center", marginTop: 20 },
   separateurTexte: {
     fontSize: 13,
     marginHorizontal: 12,

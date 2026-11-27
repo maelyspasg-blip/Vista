@@ -66,9 +66,17 @@ import { useGuest } from "../GuestContext";
 import { bloquerSiInvite } from "../guestGate";
 import { InfoBulle } from "../InfoBulle";
 import {
+  estBureauWeb as estBureauWebPourLargeur,
   styleModaleTablette,
+  largeurContenuInitiale,
+  useEstBureauWeb,
   useEstTablette,
 } from "../useTablette";
+import {
+  ConteneurLargeurBureau,
+  LARGEUR_MAX_CONTENU_BUREAU,
+} from "../../components/ConteneurLargeurBureau";
+import { LARGEUR_SIDEBAR_WEB } from "../../components/SidebarWeb";
 import { Text } from "../Texte";
 import { TextInput } from "../TexteInput";
 import { dureeAnimation, useAccessibilite } from "../AccessibiliteContext";
@@ -136,9 +144,37 @@ function BarreCbarAnimee({
   );
 }
 
-const { width: SCREEN_W } = Dimensions.get("window");
-const CHART_W = SCREEN_W - 80;
-const CHART_H = 160;
+// Bureau web : largeur de la zone de contenu à droite de la sidebar,
+// plafonnée (cf. largeurContenuInitiale, app/useTablette.ts), pas de la
+// fenêtre. Comme SCREEN_W, figé au chargement du module.
+const SCREEN_W = largeurContenuInitiale();
+// Bureau web, figé au chargement du module (même convention que SCREEN_W) :
+// les constantes de graphique ci-dessous ne peuvent pas appeler le hook
+// useEstBureauWeb(). Ne sert QU'À dimensionner ces constantes — la mise en
+// page de l'écran utilise toujours le hook (réactif au redimensionnement).
+const EST_BUREAU_WEB_AU_CHARGEMENT = estBureauWebPourLargeur(
+  Dimensions.get("window").width,
+);
+// Bureau web : les graphiques dimensionnés sur CHART_W vivent tous dans la
+// colonne de GAUCHE des tiroirs (cf. RÈGLE "TIROIRS RÉORGANISÉS") — même
+// calcul que la mise en page : zone de contenu (fenêtre − sidebar − bordure −
+// 2×32 de marge, plafonnée à 1200), moins le gap de 24, × 3/5 (flex 3 sur 5),
+// moins 40 (padding du tiroir 2×16 + 8 de marge, comme SCREEN_W − 80 sur
+// mobile). Mobile : SCREEN_W − 80, inchangé.
+function largeurGraphiqueColonneGaucheBureau(): number {
+  const largeurFenetre = Dimensions.get("window").width;
+  const contenu = Math.min(
+    largeurFenetre - LARGEUR_SIDEBAR_WEB - 1 - 2 * 32,
+    LARGEUR_MAX_CONTENU_BUREAU,
+  );
+  return Math.floor(((contenu - 24) * 3) / 5 - 40);
+}
+const CHART_W = EST_BUREAU_WEB_AU_CHARGEMENT
+  ? largeurGraphiqueColonneGaucheBureau()
+  : SCREEN_W - 80;
+// Bureau web : 220 (graphiques plus larges, sinon très aplatis). Mobile :
+// 160, inchangé.
+const CHART_H = EST_BUREAU_WEB_AU_CHARGEMENT ? 220 : 160;
 const PADDING_X = 16;
 const PADDING_LEFT = 34;
 // Marge en haut du graphique pour laisser la place à la valeur affichée en
@@ -335,6 +371,7 @@ function GraphiqueLignes({
   labels,
   couleurs: C,
   hauteurGraphique,
+  largeur,
 }: {
   donneesReelles: number[];
   donneesPrevisionnelles: number[];
@@ -345,15 +382,20 @@ function GraphiqueLignes({
   // bilan" (hauteur fixe à 80% de l'écran) sans affecter la taille du
   // graphique "Dépensé vs dépenses prévues", qui garde CHART_H par défaut.
   hauteurGraphique?: number;
+  // Override optionnel de CHART_W — bureau web uniquement, Simulateur de la
+  // modale "Ton bilan" (760px) : CHART_W suit la colonne de l'écran, pas la
+  // modale. Absent partout ailleurs (CHART_W par défaut).
+  largeur?: number;
 }) {
   const chartH = hauteurGraphique ?? CHART_H;
+  const chartW = largeur ?? CHART_W;
   const hauteurSvg = chartH + 24 + PADDING_HAUT;
   const toutes = [...donneesReelles, ...donneesPrevisionnelles];
   const maxBrut = Math.max(...toutes, 1);
   const ticks = calculerTicksY(maxBrut);
   const max = ticks[ticks.length - 1];
   const n = labels.length;
-  const largeurUtile = CHART_W - PADDING_LEFT - PADDING_X;
+  const largeurUtile = chartW - PADDING_LEFT - PADDING_X;
   const espacement = n > 1 ? largeurUtile / (n - 1) : largeurUtile;
 
   const pointsReels = donneesReelles.map((v, i) => ({
@@ -389,7 +431,7 @@ function GraphiqueLignes({
   }));
 
   return (
-    <Svg width={CHART_W} height={hauteurSvg} style={{ overflow: "hidden" }}>
+    <Svg width={chartW} height={hauteurSvg} style={{ overflow: "hidden" }}>
       {ticks.map((t) => {
         const y = PADDING_HAUT + chartH - (t / max) * (chartH - 10) + 5;
         return (
@@ -397,7 +439,7 @@ function GraphiqueLignes({
             <Line
               x1={PADDING_LEFT}
               y1={y}
-              x2={CHART_W - PADDING_X}
+              x2={chartW - PADDING_X}
               y2={y}
               stroke={C.separateur}
               strokeWidth={1}
@@ -958,6 +1000,7 @@ function GraphiqueDonutCouple({
   couleurMoi,
   couleurPartenaire,
   couleurs: C,
+  taille = 140,
 }: {
   moi: number;
   partenaire: number;
@@ -966,11 +1009,13 @@ function GraphiqueDonutCouple({
   couleurMoi: string;
   couleurPartenaire: string;
   couleurs: typeof COULEURS.clair;
+  // 140 partout (valeur historique) ; 200 en bureau web uniquement. Rayon
+  // et épaisseur gardent les proportions d'origine (55 et 20 pour 140).
+  taille?: number;
 }) {
   const total = moi + partenaire + commun;
-  const taille = 140;
-  const rayon = 55;
-  const epaisseur = 20;
+  const rayon = (taille * 55) / 140;
+  const epaisseur = (taille * 20) / 140;
   const centre = taille / 2;
   const circonference = 2 * Math.PI * rayon;
 
@@ -1223,6 +1268,7 @@ function GraphiqueRepartitionCategoriePersonne({
 export default function Analytics() {
   const router = useRouter();
   const estTablette = useEstTablette();
+  const estBureauWeb = useEstBureauWeb();
   const objStore = useObjectifs();
   const { estPremium, simulerNonPremium } = usePremium();
   const { isGuest } = useGuest();
@@ -4336,6 +4382,1349 @@ export default function Analytics() {
     );
   };
 
+  // RÈGLE À NE JAMAIS CASSER — TIROIRS RÉORGANISÉS EN BUREAU WEB
+  // (2026-11-27) : chaque tiroir est construit UNE seule fois ici (il était
+  // déjà rendu sans condition, hors ses propres gardes internes), puis placé
+  // dans l'une OU l'autre disposition plus bas — jamais deux copies (cibles
+  // tutoriel tiroir-* uniques, cf. ETAPES_STATS). Mobile : ordre d'origine,
+  // aucune vue ajoutée. Bureau web : 2 colonnes — gauche (flex 3) les
+  // graphiques dimensionnés sur CHART_W (Évolution, Répartition, Par
+  // catégorie), droite (flex 2) Vue d'ensemble, Balance partagée, Ce mois-ci,
+  // Ce qu'il faut retenir. CHART_W suit la largeur de la colonne de gauche
+  // (cf. largeurGraphiqueColonneGaucheBureau) — toute évolution de ces
+  // proportions/marges doit y être reportée.
+  const blocVueEnsemble = (
+        <>
+        <CibleTutoriel
+          id="tiroir-vue-ensemble"
+          onMesure={mesurerCibleTutoriel}
+          cleFocus={cleFocusTutoriel}
+        >
+        <TiroirStats
+          titre="Vue d'ensemble"
+          labelTemporel={LABEL_MOIS_ACTUEL}
+          ouvertParDefaut
+          forcerOuvert={tiroirsForcesOuverts.has("vue-ensemble")}
+        >
+          {/* RÈGLE : bloc "Partagé" purement additif — la grille de KPI
+              "Moi" ci-dessous n'est jamais modifiée, cf. RÈGLE dans
+              app/(tabs)/index.tsx. */}
+          {estDansUnEspace && vueActive === "partage" && (
+            <View style={styles.kpiFusionneRow}>
+              <View
+                style={[
+                  styles.kpiFusionneCard,
+                  { backgroundColor: C.carte, borderColor: C.carteBorder },
+                ]}
+              >
+                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
+                  REVENUS COMBINÉS
+                </Text>
+                <Text style={[styles.kpiVal, { color: C.texte }]}>
+                  {formaterMontant(revenusCombines)} €
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.kpiFusionneCard,
+                  { backgroundColor: C.carte, borderColor: C.carteBorder },
+                ]}
+              >
+                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
+                  DÉPENSES TOTALES (2 COMPTES)
+                </Text>
+                <Text style={[styles.kpiVal, { color: C.texte }]}>
+                  {formaterMontant(depensesCombinees)} €
+                </Text>
+              </View>
+            </View>
+          )}
+          {/* Graphique 1 — donut de contribution : ré-agrégation de
+              repartitionParPersonne (totauxDonutCouple, calculé plus haut),
+              jamais un nouveau total indépendant. Titre explicite au-dessus
+              (demande du 2026-09-06, remplace l'ancien intitulé "dépenses
+              communes" qui n'apparaissait qu'en petit au centre du donut) —
+              même convention que le sectionLabelRow "Évolution" plus bas. */}
+          {estDansUnEspace &&
+            vueActive === "partage" &&
+            totauxDonutCouple.moi +
+              totauxDonutCouple.partenaire +
+              totauxDonutCouple.commun >
+              0 && (
+              <>
+                <View style={[styles.sectionLabelRow, { marginTop: 16 }]}>
+                  <View
+                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                  >
+                    <Ionicons
+                      name="pie-chart-outline"
+                      size={13}
+                      color={C.texteMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.sectionLabel,
+                        { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
+                      ]}
+                    >
+                      Répartition des dépenses communes
+                    </Text>
+                  </View>
+                </View>
+              <View
+                style={[
+                  styles.chartCard,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.carteBorder,
+                    alignItems: "center",
+                  },
+                ]}
+              >
+                <GraphiqueDonutCouple
+                  taille={estBureauWeb ? 200 : 140}
+                  moi={totauxDonutCouple.moi}
+                  partenaire={totauxDonutCouple.partenaire}
+                  commun={totauxDonutCouple.commun}
+                  labelPartenaire={membrePartenaire?.prenom || "Partenaire"}
+                  couleurMoi={couleurMoi}
+                  couleurPartenaire={couleurPartenaire}
+                  couleurs={C}
+                />
+              </View>
+              </>
+            )}
+          {/* RÈGLE : remplace l'ancienne carte "DÉPENSE MOY. / JOUR" (retirée
+              du 2026-09-06, cf. git log) — vue individuelle UNIQUEMENT
+              (pendant de kpiFusionneRow "REVENUS COMBINÉS"/"DÉPENSES
+              TOTALES (2 COMPTES)" plus haut, vue partagée), même style
+              (kpiFusionneRow/kpiFusionneCard), jamais un nouveau style ad
+              hoc. disponible/depenseMoisActuel déjà calculés plus haut pour
+              TAUX D'ÉPARGNE/le reste de cet écran — jamais un second calcul
+              indépendant. */}
+          {!(estDansUnEspace && vueActive === "partage") && (
+            <View style={styles.kpiFusionneRow}>
+              <View
+                style={[
+                  styles.kpiFusionneCard,
+                  { backgroundColor: C.carte, borderColor: C.carteBorder },
+                ]}
+              >
+                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
+                  REVENUS TOTAUX
+                </Text>
+                <Text style={[styles.kpiVal, { color: C.texte }]}>
+                  {formaterMontant(disponible)} €
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.kpiFusionneCard,
+                  { backgroundColor: C.carte, borderColor: C.carteBorder },
+                ]}
+              >
+                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
+                  DÉPENSES TOTALES
+                </Text>
+                <Text style={[styles.kpiVal, { color: C.texte }]}>
+                  {formaterMontant(depenseMoisActuel)} €
+                </Text>
+              </View>
+            </View>
+          )}
+          <View style={styles.kpiGrid}>
+            <View
+              style={[
+                styles.kpiCard,
+                theme === "sombre"
+                  ? {
+                      backgroundColor: C.carte,
+                      borderWidth: 0.5,
+                      borderColor: C.carteBorder,
+                      borderLeftWidth: 3,
+                      borderLeftColor: C.peach,
+                    }
+                  : {
+                      backgroundColor: "#FFFFFF",
+                      borderWidth: 0.5,
+                      borderColor: "#E4E6EA",
+                      borderLeftWidth: 3,
+                      borderLeftColor: C.peach,
+                    },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.kpiLabel,
+                  { color: theme === "sombre" ? C.peach : C.texteMuted },
+                ]}
+              >
+                TAUX D'ÉPARGNE
+              </Text>
+              <Text
+                style={[
+                  styles.kpiVal,
+                  { color: theme === "sombre" ? C.peachText : C.texte },
+                ]}
+              >
+                {tauxEpargne}%
+              </Text>
+              <Text
+                style={[
+                  styles.kpiDelta,
+                  { color: theme === "sombre" ? C.peachText : C.texteMuted },
+                ]}
+              >
+                {estDansUnEspace && vueActive === "partage"
+                  ? "Ce mois-ci"
+                  : `Libre ${tauxEpargneLibre}% · Objectifs ${tauxEpargneObjectifs}%`}
+              </Text>
+            </View>
+          </View>
+
+          {/* RÈGLE À NE JAMAIS CASSER — MASQUÉ EN VUE PARTAGÉE (bug corrigé
+              le 2026-09-12) : categoriesComparees (et donc
+              categoriesCompareesChangees/Inchangees, depenseMoisActuel,
+              depenseMoisPrec) dérive de objStore.enveloppes SEUL, jamais
+              fusionné avec le partenaire — contrairement à tauxEpargne/
+              revenusCombines/depensesCombinees juste au-dessus, qui sont
+              déjà correctement consolidés. Cette carte affichait donc à tort
+              les chiffres personnels, sans le signaler, juste après la
+              ligne KPI correctement fusionnée — même limite documentée que
+              "Entrées et dépenses par catégorie" (masquée pour la même
+              raison) : reproduire cette comparaison par catégorie pour le
+              partenaire demanderait d'étendre son historique mensuel
+              archivé (cf. plan "Ajustements vue partagée"), un chantier à
+              part, jamais un second calcul bricolé ici. */}
+          {!(estDansUnEspace && vueActive === "partage") && (
+          <View
+            style={[
+              styles.compareCard,
+              {
+                backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                borderColor: C.carteBorder,
+                marginTop: 12,
+              },
+            ]}
+          >
+            <View style={{ marginBottom: 14 }}>
+              <Text style={[styles.compareTitle, { color: C.texte }]}>
+                Variation d&apos;un mois à l&apos;autre — {MOIS_LABELS_COMPLETS[MOIS_ACTUEL]}{" "}
+                vs {MOIS_LABELS_COMPLETS[moisPrecedent.getMonth()]}
+              </Text>
+              <TouchableOpacity
+                style={{ alignSelf: "flex-end", marginTop: 8 }}
+                onPress={() => setComparaisonEnPourcentage((v) => !v)}
+                activeOpacity={0.6}
+              >
+                <Text
+                  style={[
+                    styles.compareDelta,
+                    { color: deltaTotal <= 0 ? C.accentText : C.peachText },
+                  ]}
+                >
+                  {comparaisonEnPourcentage
+                    ? `${deltaTotal > 0 ? "+" : ""}${deltaTotal}%`
+                    : `${deltaTotalEuros > 0 ? "+" : ""}${formaterMontant(deltaTotalEuros)} €`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            {categoriesCompareesChangees.map(({ env, depensePrec, delta }) => {
+              const pct =
+                env.budget > 0 ? Math.round((env.depense / env.budget) * 100) : 0;
+              const deltaPct =
+                depensePrec !== 0
+                  ? Math.round((delta / Math.abs(depensePrec)) * 100)
+                  : env.depense > 0
+                    ? 100
+                    : 0;
+              const texteDelta = comparaisonEnPourcentage
+                ? `${deltaPct > 0 ? "+" : ""}${deltaPct}%`
+                : `${delta > 0 ? "+" : ""}${formaterMontant(delta)} €`;
+              return (
+                <View key={env.id} style={styles.cbarRow}>
+                  <Text
+                    style={[styles.cbarLabel, { color: C.texte }]}
+                    numberOfLines={1}
+                  >
+                    {env.nom}
+                  </Text>
+                  <View
+                    style={[styles.cbarTrack, { backgroundColor: C.separateur }]}
+                  >
+                    <BarreCbarAnimee
+                      pourcentage={Math.min(pct, 100)}
+                      couleur={env.couleur}
+                      style={styles.cbarFill}
+                    />
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setComparaisonEnPourcentage((v) => !v)}
+                    activeOpacity={0.6}
+                  >
+                    <Text
+                      style={[
+                        styles.cbarVal,
+                        { color: delta <= 0 ? C.accentText : C.peachText },
+                      ]}
+                    >
+                      {texteDelta}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+
+            {categoriesCompareesInchangees.length > 0 && (
+              <View style={{ marginTop: categoriesCompareesChangees.length > 0 ? 4 : 0 }}>
+                <TouchableOpacity
+                  style={[styles.tiroirBouton, { backgroundColor: C.fondSecondaire }]}
+                  onPress={() =>
+                    setCategoriesInchangeesOuvert(!categoriesInchangeesOuvert)
+                  }
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.tiroirBoutonTexte, { color: C.texte }]}>
+                    Voir les catégories sans changement (
+                    {categoriesCompareesInchangees.length})
+                  </Text>
+                  <Text style={[styles.tiroirChevron, { color: C.texteMuted }]}>
+                    {categoriesInchangeesOuvert ? "▾" : "▸"}
+                  </Text>
+                </TouchableOpacity>
+                {categoriesInchangeesOuvert &&
+                  categoriesCompareesInchangees.map(({ env }) => {
+                    const pct =
+                      env.budget > 0
+                        ? Math.round((env.depense / env.budget) * 100)
+                        : 0;
+                    return (
+                      <View
+                        key={env.id}
+                        style={[styles.cbarRow, { marginTop: 10 }]}
+                      >
+                        <Text
+                          style={[styles.cbarLabel, { color: C.texte }]}
+                          numberOfLines={1}
+                        >
+                          {env.nom}
+                        </Text>
+                        <View
+                          style={[
+                            styles.cbarTrack,
+                            { backgroundColor: C.separateur },
+                          ]}
+                        >
+                          <BarreCbarAnimee
+                            pourcentage={Math.min(pct, 100)}
+                            couleur={env.couleur}
+                            style={styles.cbarFill}
+                          />
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => setComparaisonEnPourcentage((v) => !v)}
+                          activeOpacity={0.6}
+                        >
+                          <Text
+                            style={[styles.cbarVal, { color: C.texteMuted }]}
+                          >
+                            {comparaisonEnPourcentage ? "0%" : "0 €"}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })}
+              </View>
+            )}
+
+            {depenseMoisPrec > 0 && (
+              <Text style={[styles.compareFooter, { color: C.texteMuted }]}>
+                Total ce mois : {formaterMontant(depenseMoisActuel)} € vs {formaterMontant(depenseMoisPrec)} € le
+                mois dernier
+              </Text>
+            )}
+          </View>
+          )}
+        </TiroirStats>
+        </CibleTutoriel>
+        </>
+  );
+  const blocBalancePartagee = (
+        <>
+        {/* Graphique 4 — balance du couple : remplace l'ancienne bannière
+            texte equilibreLabel (comparaison 50/50 implicite sur TOUTES les
+            dépenses) par un calcul réel sur les dépenses COMMUNES
+            uniquement (contributionsCommunes), adaptable à 3 modes, avec
+            action de remboursement. */}
+        {estDansUnEspace &&
+          vueActive === "partage" &&
+          contributionsCommunes.totalCommun > 0 && (
+            <CibleTutoriel
+              id="tiroir-balance-couple"
+              onMesure={mesurerCibleTutoriel}
+              cleFocus={cleFocusTutoriel}
+            >
+              <TiroirStats
+                titre="Balance partagée"
+                labelTemporel={LABEL_MOIS_ACTUEL}
+                forcerOuvert={tiroirsForcesOuverts.has("balance-couple")}
+              >
+                <View style={styles.modeBalanceRow}>
+                  {(
+                    [
+                      { valeur: "50_50" as const, label: "50/50", info: null },
+                      {
+                        valeur: "revenus" as const,
+                        label: "Revenus",
+                        info: {
+                          titre: "Contribution proportionnelle aux revenus",
+                          message:
+                            "Chacun contribue selon ce qu'il gagne. Si Maëlys gagne 2x plus que Louis, elle contribue 2x plus aux dépenses communes.",
+                        },
+                      },
+                      {
+                        valeur: "personnalise" as const,
+                        label: "Personnalisé",
+                        info: {
+                          titre: "Contribution personnalisée",
+                          message:
+                            "Définissez librement le pourcentage de contribution de chaque personne avec le curseur ci-dessous.",
+                        },
+                      },
+                    ]
+                  ).map((option) => (
+                    <TouchableOpacity
+                      key={option.valeur}
+                      style={[
+                        styles.modeBalanceChip,
+                        { borderColor: C.separateur },
+                        modeBalance === option.valeur && {
+                          backgroundColor: C.purple,
+                          borderColor: C.purple,
+                        },
+                      ]}
+                      onPress={() =>
+                        changerModeBalance(option.valeur, ratioPersonnalise)
+                      }
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.modeBalanceChipTexte,
+                          {
+                            color:
+                              modeBalance === option.valeur
+                                ? "#FFFFFF"
+                                : C.texte,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {option.label}
+                      </Text>
+                      {/* RÈGLE : bulle d'info — demande du 2026-09-13. Pas de
+                          tooltip flottant custom (trop complexe) : un simple
+                          Alert au tap. TouchableOpacity imbriqué dans le chip
+                          parent — React Native ne fait remonter le press qu'au
+                          responder le plus interne, jamais aux deux à la
+                          fois, donc pas de risque de déclencher aussi
+                          changerModeBalance en tapant l'icône. hitSlop élargit
+                          la zone tactile sans agrandir visuellement l'icône
+                          (14px max, cf. contrainte visuelle). */}
+                      {option.info && (
+                        <TouchableOpacity
+                          onPress={() =>
+                            Alert.alert(option.info!.titre, option.info!.message)
+                          }
+                          hitSlop={8}
+                          activeOpacity={0.6}
+                          // RÈGLE : ajoutés le 2026-09-17 (bug P048) —
+                          // icône "i" sans accessibilité, contrairement au
+                          // reste de cet écran (ex. boutons "Fermer" des
+                          // modales de détail).
+                          accessibilityRole="button"
+                          accessibilityLabel={`En savoir plus sur ${option.label}`}
+                        >
+                          {/* RÈGLE : color: C.texteMuted (demande du
+                              2026-09-14) — jamais de couleur hardcodée
+                              teal/vert sur cette icône, même quand le chip
+                              est actif (fond violet) : la même couleur de
+                              texte secondaire standard partout, pas de
+                              variante blanche conditionnelle. */}
+                          <Ionicons
+                            name="information-circle-outline"
+                            size={14}
+                            color={C.texteMuted}
+                          />
+                        </TouchableOpacity>
+                      )}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {modeBalance === "personnalise" && (
+                  <View style={{ marginBottom: 14 }}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: C.texteMuted,
+                        marginBottom: 4,
+                      }}
+                    >
+                      {membrePartenaire?.prenom || "Ton/ta partenaire"}{" "}
+                      contribue {Math.round(ratioPersonnalise * 100)}% des
+                      dépenses communes
+                    </Text>
+                    <Slider
+                      style={{ width: "100%", height: 40 }}
+                      minimumValue={0}
+                      maximumValue={1}
+                      value={ratioPersonnalise}
+                      onSlidingComplete={(v) =>
+                        changerModeBalance("personnalise", v)
+                      }
+                      minimumTrackTintColor={C.purple}
+                      maximumTrackTintColor={C.separateur}
+                      thumbTintColor={C.purple}
+                    />
+                  </View>
+                )}
+
+                <View style={styles.jaugeBarre}>
+                  <View
+                    style={{
+                      flex: Math.max(contributionsCommunes.moiCommun, 0),
+                      backgroundColor: couleurMoi,
+                    }}
+                  />
+                  <View
+                    style={{
+                      flex: Math.max(
+                        contributionsCommunes.partenaireCommun,
+                        0,
+                      ),
+                      backgroundColor: couleurPartenaire,
+                    }}
+                  />
+                </View>
+                <View style={styles.balanceBarreLabelsRow}>
+                  <Text
+                    style={[styles.balanceBarreMontant, { color: C.texte }]}
+                  >
+                    Toi · {formaterMontant(contributionsCommunes.moiCommun)} €
+                  </Text>
+                  <Text
+                    style={[styles.balanceBarreMontant, { color: C.texte }]}
+                  >
+                    {membrePartenaire?.prenom || "Partenaire"} ·{" "}
+                    {formaterMontant(contributionsCommunes.partenaireCommun)} €
+                  </Text>
+                </View>
+
+                {balanceLabel && (
+                  <View
+                    style={[
+                      styles.equilibreLigne,
+                      {
+                        backgroundColor: C.carte,
+                        borderColor: C.carteBorder,
+                        marginTop: 12,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="scale-outline"
+                      size={14}
+                      color={C.texteMuted}
+                    />
+                    <Text
+                      style={[styles.equilibreLigneTexte, { color: C.texte }]}
+                      numberOfLines={2}
+                    >
+                      {balanceLabel}
+                    </Text>
+                  </View>
+                )}
+
+                {Math.abs(balanceMontant) > 0.5 &&
+                  (remboursements.length > 0 ? (
+                    <View
+                      style={[
+                        styles.banniereInfo,
+                        { backgroundColor: C.vertLight, marginTop: 10 },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.banniereInfoTexte, { color: C.texte }]}
+                      >
+                        Remboursé ce mois-ci
+                      </Text>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={[
+                        styles.btnAdopterScenario,
+                        { backgroundColor: C.purple },
+                      ]}
+                      onPress={confirmerRemboursement}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.btnAdopterScenarioTexte}>
+                        Marquer comme remboursé
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+              </TiroirStats>
+            </CibleTutoriel>
+          )}
+        </>
+  );
+  const blocEvolution = (
+        <>
+        <CibleTutoriel
+          id="tiroir-evolution"
+          onMesure={mesurerCibleTutoriel}
+          cleFocus={cleFocusTutoriel}
+        >
+        <TiroirStats
+          titre="Évolution dans le temps"
+          labelTemporel={labelPeriode}
+          indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
+          forcerOuvert={tiroirsForcesOuverts.has("evolution")}
+        >
+          {/* Masqué quand un filtre "Par catégorie" est actif : Budget et
+              Épargne ne varient pas selon la catégorie sélectionnée, donc ce
+              graphique n'apporte plus d'information pertinente dans ce
+              contexte — seul "Dépensé vs dépenses prévues" (plus bas) reste
+              recalculé et utile avec un filtre catégorie. */}
+          {!nomFiltreActif && (
+            <>
+              <View
+                style={[
+                  styles.sectionLabelRow,
+                  { marginTop: 0, justifyContent: "space-between" },
+                ]}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Ionicons name="trending-up" size={13} color={C.texteMuted} />
+                  <Text
+                    style={[
+                      styles.sectionLabel,
+                      { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
+                    ]}
+                  >
+                    Évolution
+                  </Text>
+                </View>
+              </View>
+              <View
+                style={[
+                  styles.chartCard,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.carteBorder,
+                  },
+                ]}
+              >
+                <GraphiqueEvolutionMulti
+                  key={nbMoisSelectionne}
+                  series={[
+                    {
+                      cle: "disponible",
+                      label: "Budget",
+                      couleur: C.purple,
+                      donnees: donneesDisponibleConsolidees,
+                    },
+                    {
+                      cle: "epargne",
+                      label: "Épargne",
+                      couleur: C.bleuGris,
+                      donnees: donneesEpargneConsolidees,
+                    },
+                    {
+                      cle: "depenses",
+                      label: "Dépenses",
+                      couleur: C.accent,
+                      donnees: donneesReellesConsolidees,
+                    },
+                  ]}
+                  labels={labels}
+                  couleurs={C}
+                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
+                />
+              </View>
+            </>
+          )}
+
+          {!filtreEstEntreesUniquement && !filtreEstDepensesUniquement && (
+            <>
+              <View
+                style={[
+                  styles.sectionLabelRow,
+                  { justifyContent: "space-between", alignItems: "flex-start" },
+                ]}
+              >
+                <View>
+                  <Text
+                    style={[
+                      styles.sectionLabel,
+                      { color: C.texteMuted, marginTop: 8, marginBottom: 0 },
+                    ]}
+                  >
+                    Dépensé vs dépenses prévues
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setDepenseVsPrevuEnPourcentage((v) => !v)}
+                    activeOpacity={0.6}
+                    hitSlop={{ top: 4, bottom: 4, left: 0, right: 8 }}
+                  >
+                    <Text
+                      style={[
+                        styles.depensePrevuDelta,
+                        {
+                          color:
+                            deltaPeriodeEuros <= 0 ? C.accentText : C.peachText,
+                        },
+                      ]}
+                    >
+                      {depenseVsPrevuEnPourcentage
+                        ? `${deltaPeriodePct > 0 ? "+" : ""}${deltaPeriodePct}%`
+                        : `${deltaPeriodeEuros > 0 ? "+" : ""}${formaterMontant(deltaPeriodeEuros)} €`}{" "}
+                      vs prévu
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <View
+                style={[
+                  styles.chartCard,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.carteBorder,
+                  },
+                ]}
+              >
+                <GraphiqueLignes
+                  donneesReelles={donneesReellesPourGraphique}
+                  donneesPrevisionnelles={donneesPrevisionnellesPourGraphique}
+                  labels={labels}
+                  couleurs={C}
+                />
+                <View style={styles.legendeRow}>
+                  {/* Détail par catégorie tapable uniquement quand un
+                      filtre est actif : sans filtre, le total EST déjà le
+                      détail (une seule "catégorie" implicite : tout), donc
+                      il n'y a rien de plus pertinent à montrer. */}
+                  {nomFiltreActif ? (
+                    <TouchableOpacity
+                      style={styles.legendeItem}
+                      onPress={() => setDetailFiltreType("reel")}
+                      activeOpacity={0.6}
+                    >
+                      <View
+                        style={[styles.legendeDot, { backgroundColor: C.accent }]}
+                      />
+                      <Text
+                        style={[
+                          styles.legendeTexte,
+                          { color: C.texteMuted, textDecorationLine: "underline" },
+                        ]}
+                      >
+                        Dépensé
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.legendeItem}>
+                      <View
+                        style={[styles.legendeDot, { backgroundColor: C.accent }]}
+                      />
+                      <Text style={[styles.legendeTexte, { color: C.texteMuted }]}>
+                        Dépensé
+                      </Text>
+                    </View>
+                  )}
+                  {nomFiltreActif ? (
+                    <TouchableOpacity
+                      style={styles.legendeItem}
+                      onPress={() => setDetailFiltreType("prevu")}
+                      activeOpacity={0.6}
+                    >
+                      <View
+                        style={[styles.legendeDot, { backgroundColor: C.peach }]}
+                      />
+                      <Text
+                        style={[
+                          styles.legendeTexte,
+                          { color: C.texteMuted, textDecorationLine: "underline" },
+                        ]}
+                      >
+                        Dépenses prévues
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.legendeItem}>
+                      <View
+                        style={[styles.legendeDot, { backgroundColor: C.peach }]}
+                      />
+                      <Text style={[styles.legendeTexte, { color: C.texteMuted }]}>
+                        Dépenses prévues
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+            </>
+          )}
+
+          {filtreEstEntreesUniquement && (
+            <>
+              <Text
+                style={[
+                  styles.sectionLabel,
+                  { color: C.texteMuted, marginTop: 8, marginBottom: 0 },
+                ]}
+              >
+                Évolution de tes entrées d&apos;argent
+              </Text>
+              <View
+                style={[
+                  styles.chartCard,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.carteBorder,
+                  },
+                ]}
+              >
+                <GraphiqueEvolutionMulti
+                  key={nbMoisSelectionne}
+                  series={seriesEntrees}
+                  labels={labels}
+                  couleurs={C}
+                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
+                />
+              </View>
+            </>
+          )}
+
+          {filtreEstDepensesUniquement && (
+            <>
+              <Text
+                style={[
+                  styles.sectionLabel,
+                  { color: C.texteMuted, marginTop: 8, marginBottom: 0 },
+                ]}
+              >
+                Évolution de tes dépenses
+              </Text>
+              <View
+                style={[
+                  styles.chartCard,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.carteBorder,
+                  },
+                ]}
+              >
+                <GraphiqueEvolutionMulti
+                  key={nbMoisSelectionne}
+                  series={seriesDepenses}
+                  labels={labels}
+                  couleurs={C}
+                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
+                />
+              </View>
+            </>
+          )}
+        </TiroirStats>
+        </CibleTutoriel>
+        </>
+  );
+  const blocRepartition = (
+        <>
+        {repartitionTiroirVisible && (
+          <CibleTutoriel
+            id="tiroir-repartition"
+            onMesure={mesurerCibleTutoriel}
+            cleFocus={cleFocusTutoriel}
+          >
+            <TiroirStats
+              titre="Répartition"
+              labelTemporel={labelPeriode}
+              forcerOuvert={tiroirsForcesOuverts.has("repartition")}
+            >
+              {/* Graphique 2 — évolution 6 mois des dépenses communes :
+                  même composant GraphiqueBarresEmpilees que "Répartition par
+                  personne" juste en dessous, labels = mois (au lieu de
+                  noms de catégorie), 2 séries Moi/Partenaire (au lieu de 3
+                  Moi/Partenaire/Commun — ici tout est déjà "commun" par
+                  construction, cf. RÈGLE sur seriesEvolutionCommune plus
+                  haut). */}
+              {estDansUnEspace &&
+                vueActive === "partage" &&
+                contributionsCommunes.nomsCommuns.size > 0 && (
+                  <>
+                    <Text
+                      style={[
+                        styles.sectionLabel,
+                        { color: C.texteMuted, marginTop: 0 },
+                      ]}
+                    >
+                      Évolution des dépenses communes (6 derniers mois)
+                    </Text>
+                    <View
+                      style={[
+                        styles.chartCard,
+                        {
+                          backgroundColor:
+                            theme === "sombre" ? C.carte : "#FAFAFA",
+                          borderColor: C.carteBorder,
+                        },
+                      ]}
+                    >
+                      <GraphiqueBarresEmpilees
+                        series={seriesEvolutionCommune}
+                        labels={labelsEvolutionCommune}
+                        couleurs={C}
+                        mode="euro"
+                      />
+                    </View>
+                  </>
+                )}
+
+              {estDansUnEspace &&
+                vueActive === "partage" &&
+                repartitionParPersonne.length > 0 && (
+                  <>
+                    <Text
+                      style={[
+                        styles.sectionLabel,
+                        { color: C.texteMuted, marginTop: 16 },
+                      ]}
+                    >
+                      Répartition par personne ({LABEL_MOIS_ACTUEL})
+                    </Text>
+                    <View
+                      style={[
+                        styles.chartCard,
+                        {
+                          backgroundColor:
+                            theme === "sombre" ? C.carte : "#FAFAFA",
+                          borderColor: C.carteBorder,
+                        },
+                      ]}
+                    >
+                      <GraphiqueRepartitionCategoriePersonne
+                        segments={repartitionParPersonne}
+                        labelPartenaire={membrePartenaire?.prenom || "Partenaire"}
+                        couleurMoi={couleurMoi}
+                        couleurPartenaire={couleurPartenaire}
+                        couleurs={C}
+                      />
+                    </View>
+                  </>
+                )}
+
+              {repartitionDepenses.length > 0 && (
+                <>
+                  <Text style={[styles.sectionLabel, { color: C.texteMuted, marginTop: 0 }]}>
+                    Répartition des dépenses
+                  </Text>
+                  <View
+                    style={[
+                      styles.chartCard,
+                      {
+                        backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                        borderColor: C.carteBorder,
+                      },
+                    ]}
+                  >
+                    <JaugeRepartition segments={repartitionDepenses} couleurs={C} />
+                  </View>
+                </>
+              )}
+
+              {repartitionEntrees.length > 0 && (
+                <>
+                  <Text
+                    style={[
+                      styles.sectionLabel,
+                      { color: C.texteMuted, marginTop: 8 },
+                    ]}
+                  >
+                    Entrées d&apos;argent
+                  </Text>
+                  <View
+                    style={[
+                      styles.chartCard,
+                      {
+                        backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                        borderColor: C.vertLight,
+                      },
+                    ]}
+                  >
+                    <JaugeRepartition segments={repartitionEntrees} couleurs={C} />
+                  </View>
+                </>
+              )}
+
+              {topDepensesTri.length > 0 && (
+                <>
+                  <Text
+                    style={[
+                      styles.sectionLabel,
+                      { color: C.texteMuted, marginTop: 8 },
+                    ]}
+                  >
+                    Top dépenses
+                  </Text>
+                  {topDepensesTri.map((dep, i) => (
+                    <View
+                      key={i}
+                      style={[styles.topItem, { borderBottomColor: C.separateur }]}
+                    >
+                      <View
+                        style={[styles.topRank, { backgroundColor: dep.couleur }]}
+                      >
+                        <Text style={styles.topRankTexte}>{i + 1}</Text>
+                      </View>
+                      <Text
+                        style={[styles.topNom, { color: C.texte }]}
+                        numberOfLines={1}
+                      >
+                        {dep.nom}
+                      </Text>
+                      <Text style={[styles.topMontant, { color: C.texte }]}>
+                        {formaterMontant(dep.montant)} €
+                      </Text>
+                    </View>
+                  ))}
+                </>
+              )}
+            </TiroirStats>
+          </CibleTutoriel>
+        )}
+        </>
+  );
+  const blocParCategorie = (
+        <>
+        {/* RÈGLE : masqué entièrement en vue partagée — "Entrées et dépenses
+            par catégorie" est un détail trop individuel pour avoir une
+            valeur "couple" (demande explicite). Cf. le filtre symétrique
+            sur ETAPES_STATS plus haut, sinon le tutoriel Stats resterait
+            bloqué sur cette étape pour un compte en vue Partagé. */}
+        {!(estDansUnEspace && vueActive === "partage") && (
+        <CibleTutoriel
+          id="tiroir-par-categorie"
+          onMesure={mesurerCibleTutoriel}
+          cleFocus={cleFocusTutoriel}
+        >
+        <TiroirStats
+          titre="Entrées et dépenses par catégorie"
+          labelTemporel={labelPeriode}
+          indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
+          forcerOuvert={tiroirsForcesOuverts.has("par-categorie")}
+        >
+          {seriesDepensesParCategorie.length > 0 && (
+            <>
+              <View
+                style={[
+                  styles.sectionLabelRow,
+                  {
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginTop: 0,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sectionLabel,
+                    { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
+                  ]}
+                >
+                  Dépenses par catégorie
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <TouchableOpacity
+                    onPress={() => setModeDepensesCategorie("pct")}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
+                  >
+                    <Text
+                      style={[
+                        styles.toggleModeTexte,
+                        {
+                          color:
+                            modeDepensesCategorie === "pct"
+                              ? C.accent
+                              : C.texteMuted,
+                        },
+                      ]}
+                    >
+                      %
+                    </Text>
+                  </TouchableOpacity>
+                  <Text style={{ color: C.texteMuted, fontSize: 12 }}>/</Text>
+                  <TouchableOpacity
+                    onPress={() => setModeDepensesCategorie("euro")}
+                    hitSlop={{ top: 6, bottom: 6, left: 2, right: 6 }}
+                  >
+                    <Text
+                      style={[
+                        styles.toggleModeTexte,
+                        {
+                          color:
+                            modeDepensesCategorie === "euro"
+                              ? C.accent
+                              : C.texteMuted,
+                        },
+                      ]}
+                    >
+                      €
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <View
+                style={[
+                  styles.chartCard,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.carteBorder,
+                  },
+                ]}
+              >
+                <GraphiqueBarresEmpilees
+                  series={seriesDepensesParCategorie}
+                  labels={labels}
+                  couleurs={C}
+                  mode={modeDepensesCategorie}
+                  onTapLegende={(cle) =>
+                    ouvrirDetailCategorieParMois(seriesDepensesParCategorie, cle)
+                  }
+                />
+              </View>
+            </>
+          )}
+
+          {seriesEntreesParCategorie.length > 0 && (
+            <>
+              <View
+                style={[
+                  styles.sectionLabelRow,
+                  {
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginTop: 8,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sectionLabel,
+                    { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
+                  ]}
+                >
+                  Entrées d&apos;argent par catégorie
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <TouchableOpacity
+                    onPress={() => setModeEntreesCategorie("pct")}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
+                  >
+                    <Text
+                      style={[
+                        styles.toggleModeTexte,
+                        {
+                          color:
+                            modeEntreesCategorie === "pct"
+                              ? C.accent
+                              : C.texteMuted,
+                        },
+                      ]}
+                    >
+                      %
+                    </Text>
+                  </TouchableOpacity>
+                  <Text style={{ color: C.texteMuted, fontSize: 12 }}>/</Text>
+                  <TouchableOpacity
+                    onPress={() => setModeEntreesCategorie("euro")}
+                    hitSlop={{ top: 6, bottom: 6, left: 2, right: 6 }}
+                  >
+                    <Text
+                      style={[
+                        styles.toggleModeTexte,
+                        {
+                          color:
+                            modeEntreesCategorie === "euro"
+                              ? C.accent
+                              : C.texteMuted,
+                        },
+                      ]}
+                    >
+                      €
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <View
+                style={[
+                  styles.chartCard,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.vertLight,
+                  },
+                ]}
+              >
+                <GraphiqueBarresEmpilees
+                  series={seriesEntreesParCategorie}
+                  labels={labels}
+                  couleurs={C}
+                  mode={modeEntreesCategorie}
+                  onTapLegende={(cle) =>
+                    ouvrirDetailCategorieParMois(seriesEntreesParCategorie, cle)
+                  }
+                />
+              </View>
+            </>
+          )}
+        </TiroirStats>
+        </CibleTutoriel>
+        )}
+        </>
+  );
+  const blocCeMois = (
+        <>
+        {objectifsAvecDelta.length > 0 && (
+          <CibleTutoriel
+            id="tiroir-ce-mois"
+            onMesure={mesurerCibleTutoriel}
+            cleFocus={cleFocusTutoriel}
+          >
+          <TiroirStats
+            titre="Ce mois-ci"
+            labelTemporel={LABEL_MOIS_ACTUEL}
+            forcerOuvert={tiroirsForcesOuverts.has("ce-mois")}
+          >
+            {objectifsAvecDelta.map((obj) => (
+              <View
+                key={obj.id}
+                style={[
+                  styles.objectifStatItem,
+                  {
+                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                    borderColor: C.carteBorder,
+                  },
+                ]}
+              >
+                <View style={styles.objectifStatHeader}>
+                  <Text
+                    style={[styles.objectifStatNom, { color: C.texte }]}
+                    numberOfLines={1}
+                  >
+                    {obj.nom}
+                  </Text>
+                  <Text style={[styles.objectifStatPct, { color: obj.couleur }]}>
+                    {Math.round(obj.pct)}%
+                  </Text>
+                </View>
+                <View style={[styles.cbarTrack, { backgroundColor: C.separateur }]}>
+                  <BarreCbarAnimee
+                    pourcentage={obj.pct}
+                    couleur={obj.couleur}
+                    style={styles.cbarFill}
+                  />
+                </View>
+                {obj.moisRestants !== null && (
+                  <Text
+                    style={[styles.objectifStatEstimation, { color: C.texteMuted }]}
+                  >
+                    À ce rythme, encore environ {obj.moisRestants} mois.
+                  </Text>
+                )}
+                {obj.rythmeInsuffisant && (
+                  <Text
+                    style={[styles.objectifStatEstimation, { color: C.texteMuted }]}
+                  >
+                    Rythme actuel insuffisant pour estimer une date
+                  </Text>
+                )}
+                <View style={styles.objectifStatFooter}>
+                  <Text
+                    style={[styles.objectifStatMontant, { color: C.texteMuted }]}
+                  >
+                    {formaterMontant(obj.actuel)} € / {formaterMontant(obj.cible)} €
+                  </Text>
+                  {obj.delta !== null && (
+                    <Text
+                      style={[
+                        styles.objectifStatDelta,
+                        { color: obj.delta >= 0 ? C.accentText : C.peachText },
+                      ]}
+                    >
+                      {obj.delta >= 0 ? "+" : ""}
+                      {formaterMontant(obj.delta)}€ vs mois dernier
+                    </Text>
+                  )}
+                </View>
+              </View>
+            ))}
+          </TiroirStats>
+          </CibleTutoriel>
+        )}
+        </>
+  );
+  const blocRetenir = (
+        <>
+        <TiroirStats
+          titre="Ce qu'il faut retenir"
+          labelTemporel={labelPeriode}
+          ouvertParDefaut
+        >
+          <View
+            style={[
+              styles.insightCard,
+              {
+                backgroundColor: theme === "sombre" ? C.carte : C.purpleLight,
+                borderWidth: theme === "sombre" ? 0.5 : 0,
+                borderColor: C.carteBorder,
+              },
+            ]}
+          >
+            {/* RÈGLE À NE JAMAIS CASSER : le tout premier insight reste
+                toujours gratuit, quel que soit tonBilanVisible — les
+                suivants sont regroupés derrière un seul bloc verrouillé
+                (InsightVerrouille), pas un par insight. */}
+            {insights.length > 0 && (
+              <View style={styles.insightItem}>
+                <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
+                <Text style={[styles.insightTexte, { color: C.purpleText }]}>
+                  {insights[0]}
+                </Text>
+              </View>
+            )}
+            {insights.length > 1 && (
+              <InsightVerrouille
+                deverrouille={tonBilanVisible}
+                onDeverrouille={() => setTonBilanDebloque(true)}
+              >
+                {insights.slice(1).map((txt, i) => (
+                  <View
+                    key={i + 1}
+                    style={[styles.insightItem, styles.insightItemBorder, { borderTopColor: C.separateur }]}
+                  >
+                    <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
+                    <Text style={[styles.insightTexte, { color: C.purpleText }]}>
+                      {txt}
+                    </Text>
+                  </View>
+                ))}
+              </InsightVerrouille>
+            )}
+          </View>
+        </TiroirStats>
+        </>
+  );
+
   return (
     <View
       style={[
@@ -4344,7 +5733,10 @@ export default function Analytics() {
         // RÈGLE — iPad : marge horizontale généreuse plutôt que des
         // tiroirs/graphiques étirés bord à bord sur toute la largeur d'un
         // iPad — même esprit que styleModaleTablette pour les modales.
-        estTablette && { paddingHorizontal: 80 },
+        // Jamais en bureau web : contenu plafonné à 1200px
+        // (ConteneurLargeurBureau) avec ses propres marges (containerBureau).
+        estTablette && !estBureauWeb && { paddingHorizontal: 80 },
+        estBureauWeb && styles.containerBureau,
       ]}
     >
       <ScrollView
@@ -4358,7 +5750,16 @@ export default function Analytics() {
           />
         }
       >
-        <View style={[styles.header, styles.headerRow]}>
+        {/* Bureau web : contenu plafonné à 1200px et centré (à l'intérieur
+            du ScrollView, donc sans etirer). Mobile : simple fragment. */}
+        <ConteneurLargeurBureau actif={estBureauWeb}>
+        <View
+          style={[
+            styles.header,
+            styles.headerRow,
+            estBureauWeb && styles.headerBureau,
+          ]}
+        >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <View>
               <Text style={[styles.titre, { color: C.texte }]}>Statistiques</Text>
@@ -4628,1316 +6029,34 @@ export default function Analytics() {
           </View>
         )}
 
-        <CibleTutoriel
-          id="tiroir-vue-ensemble"
-          onMesure={mesurerCibleTutoriel}
-          cleFocus={cleFocusTutoriel}
-        >
-        <TiroirStats
-          titre="Vue d'ensemble"
-          labelTemporel={LABEL_MOIS_ACTUEL}
-          ouvertParDefaut
-          forcerOuvert={tiroirsForcesOuverts.has("vue-ensemble")}
-        >
-          {/* RÈGLE : bloc "Partagé" purement additif — la grille de KPI
-              "Moi" ci-dessous n'est jamais modifiée, cf. RÈGLE dans
-              app/(tabs)/index.tsx. */}
-          {estDansUnEspace && vueActive === "partage" && (
-            <View style={styles.kpiFusionneRow}>
-              <View
-                style={[
-                  styles.kpiFusionneCard,
-                  { backgroundColor: C.carte, borderColor: C.carteBorder },
-                ]}
-              >
-                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
-                  REVENUS COMBINÉS
-                </Text>
-                <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(revenusCombines)} €
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.kpiFusionneCard,
-                  { backgroundColor: C.carte, borderColor: C.carteBorder },
-                ]}
-              >
-                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
-                  DÉPENSES TOTALES (2 COMPTES)
-                </Text>
-                <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(depensesCombinees)} €
-                </Text>
-              </View>
+        {estBureauWeb ? (
+          <View style={styles.bureauDeuxColonnes}>
+            <View style={styles.bureauColonneGauche}>
+              {blocEvolution}
+              {blocRepartition}
+              {blocParCategorie}
             </View>
-          )}
-          {/* Graphique 1 — donut de contribution : ré-agrégation de
-              repartitionParPersonne (totauxDonutCouple, calculé plus haut),
-              jamais un nouveau total indépendant. Titre explicite au-dessus
-              (demande du 2026-09-06, remplace l'ancien intitulé "dépenses
-              communes" qui n'apparaissait qu'en petit au centre du donut) —
-              même convention que le sectionLabelRow "Évolution" plus bas. */}
-          {estDansUnEspace &&
-            vueActive === "partage" &&
-            totauxDonutCouple.moi +
-              totauxDonutCouple.partenaire +
-              totauxDonutCouple.commun >
-              0 && (
-              <>
-                <View style={[styles.sectionLabelRow, { marginTop: 16 }]}>
-                  <View
-                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-                  >
-                    <Ionicons
-                      name="pie-chart-outline"
-                      size={13}
-                      color={C.texteMuted}
-                    />
-                    <Text
-                      style={[
-                        styles.sectionLabel,
-                        { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
-                      ]}
-                    >
-                      Répartition des dépenses communes
-                    </Text>
-                  </View>
-                </View>
-              <View
-                style={[
-                  styles.chartCard,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.carteBorder,
-                    alignItems: "center",
-                  },
-                ]}
-              >
-                <GraphiqueDonutCouple
-                  moi={totauxDonutCouple.moi}
-                  partenaire={totauxDonutCouple.partenaire}
-                  commun={totauxDonutCouple.commun}
-                  labelPartenaire={membrePartenaire?.prenom || "Partenaire"}
-                  couleurMoi={couleurMoi}
-                  couleurPartenaire={couleurPartenaire}
-                  couleurs={C}
-                />
-              </View>
-              </>
-            )}
-          {/* RÈGLE : remplace l'ancienne carte "DÉPENSE MOY. / JOUR" (retirée
-              du 2026-09-06, cf. git log) — vue individuelle UNIQUEMENT
-              (pendant de kpiFusionneRow "REVENUS COMBINÉS"/"DÉPENSES
-              TOTALES (2 COMPTES)" plus haut, vue partagée), même style
-              (kpiFusionneRow/kpiFusionneCard), jamais un nouveau style ad
-              hoc. disponible/depenseMoisActuel déjà calculés plus haut pour
-              TAUX D'ÉPARGNE/le reste de cet écran — jamais un second calcul
-              indépendant. */}
-          {!(estDansUnEspace && vueActive === "partage") && (
-            <View style={styles.kpiFusionneRow}>
-              <View
-                style={[
-                  styles.kpiFusionneCard,
-                  { backgroundColor: C.carte, borderColor: C.carteBorder },
-                ]}
-              >
-                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
-                  REVENUS TOTAUX
-                </Text>
-                <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(disponible)} €
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.kpiFusionneCard,
-                  { backgroundColor: C.carte, borderColor: C.carteBorder },
-                ]}
-              >
-                <Text style={[styles.kpiLabel, { color: C.texteMuted }]}>
-                  DÉPENSES TOTALES
-                </Text>
-                <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(depenseMoisActuel)} €
-                </Text>
-              </View>
-            </View>
-          )}
-          <View style={styles.kpiGrid}>
-            <View
-              style={[
-                styles.kpiCard,
-                theme === "sombre"
-                  ? {
-                      backgroundColor: C.carte,
-                      borderWidth: 0.5,
-                      borderColor: C.carteBorder,
-                      borderLeftWidth: 3,
-                      borderLeftColor: C.peach,
-                    }
-                  : {
-                      backgroundColor: "#FFFFFF",
-                      borderWidth: 0.5,
-                      borderColor: "#E4E6EA",
-                      borderLeftWidth: 3,
-                      borderLeftColor: C.peach,
-                    },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.kpiLabel,
-                  { color: theme === "sombre" ? C.peach : C.texteMuted },
-                ]}
-              >
-                TAUX D'ÉPARGNE
-              </Text>
-              <Text
-                style={[
-                  styles.kpiVal,
-                  { color: theme === "sombre" ? C.peachText : C.texte },
-                ]}
-              >
-                {tauxEpargne}%
-              </Text>
-              <Text
-                style={[
-                  styles.kpiDelta,
-                  { color: theme === "sombre" ? C.peachText : C.texteMuted },
-                ]}
-              >
-                {estDansUnEspace && vueActive === "partage"
-                  ? "Ce mois-ci"
-                  : `Libre ${tauxEpargneLibre}% · Objectifs ${tauxEpargneObjectifs}%`}
-              </Text>
+            <View style={styles.bureauColonneDroite}>
+              {blocVueEnsemble}
+              {blocBalancePartagee}
+              {blocCeMois}
+              {blocRetenir}
             </View>
           </View>
-
-          {/* RÈGLE À NE JAMAIS CASSER — MASQUÉ EN VUE PARTAGÉE (bug corrigé
-              le 2026-09-12) : categoriesComparees (et donc
-              categoriesCompareesChangees/Inchangees, depenseMoisActuel,
-              depenseMoisPrec) dérive de objStore.enveloppes SEUL, jamais
-              fusionné avec le partenaire — contrairement à tauxEpargne/
-              revenusCombines/depensesCombinees juste au-dessus, qui sont
-              déjà correctement consolidés. Cette carte affichait donc à tort
-              les chiffres personnels, sans le signaler, juste après la
-              ligne KPI correctement fusionnée — même limite documentée que
-              "Entrées et dépenses par catégorie" (masquée pour la même
-              raison) : reproduire cette comparaison par catégorie pour le
-              partenaire demanderait d'étendre son historique mensuel
-              archivé (cf. plan "Ajustements vue partagée"), un chantier à
-              part, jamais un second calcul bricolé ici. */}
-          {!(estDansUnEspace && vueActive === "partage") && (
-          <View
-            style={[
-              styles.compareCard,
-              {
-                backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                borderColor: C.carteBorder,
-                marginTop: 12,
-              },
-            ]}
-          >
-            <View style={{ marginBottom: 14 }}>
-              <Text style={[styles.compareTitle, { color: C.texte }]}>
-                Variation d&apos;un mois à l&apos;autre — {MOIS_LABELS_COMPLETS[MOIS_ACTUEL]}{" "}
-                vs {MOIS_LABELS_COMPLETS[moisPrecedent.getMonth()]}
-              </Text>
-              <TouchableOpacity
-                style={{ alignSelf: "flex-end", marginTop: 8 }}
-                onPress={() => setComparaisonEnPourcentage((v) => !v)}
-                activeOpacity={0.6}
-              >
-                <Text
-                  style={[
-                    styles.compareDelta,
-                    { color: deltaTotal <= 0 ? C.accentText : C.peachText },
-                  ]}
-                >
-                  {comparaisonEnPourcentage
-                    ? `${deltaTotal > 0 ? "+" : ""}${deltaTotal}%`
-                    : `${deltaTotalEuros > 0 ? "+" : ""}${formaterMontant(deltaTotalEuros)} €`}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            {categoriesCompareesChangees.map(({ env, depensePrec, delta }) => {
-              const pct =
-                env.budget > 0 ? Math.round((env.depense / env.budget) * 100) : 0;
-              const deltaPct =
-                depensePrec !== 0
-                  ? Math.round((delta / Math.abs(depensePrec)) * 100)
-                  : env.depense > 0
-                    ? 100
-                    : 0;
-              const texteDelta = comparaisonEnPourcentage
-                ? `${deltaPct > 0 ? "+" : ""}${deltaPct}%`
-                : `${delta > 0 ? "+" : ""}${formaterMontant(delta)} €`;
-              return (
-                <View key={env.id} style={styles.cbarRow}>
-                  <Text
-                    style={[styles.cbarLabel, { color: C.texte }]}
-                    numberOfLines={1}
-                  >
-                    {env.nom}
-                  </Text>
-                  <View
-                    style={[styles.cbarTrack, { backgroundColor: C.separateur }]}
-                  >
-                    <BarreCbarAnimee
-                      pourcentage={Math.min(pct, 100)}
-                      couleur={env.couleur}
-                      style={styles.cbarFill}
-                    />
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => setComparaisonEnPourcentage((v) => !v)}
-                    activeOpacity={0.6}
-                  >
-                    <Text
-                      style={[
-                        styles.cbarVal,
-                        { color: delta <= 0 ? C.accentText : C.peachText },
-                      ]}
-                    >
-                      {texteDelta}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
-
-            {categoriesCompareesInchangees.length > 0 && (
-              <View style={{ marginTop: categoriesCompareesChangees.length > 0 ? 4 : 0 }}>
-                <TouchableOpacity
-                  style={[styles.tiroirBouton, { backgroundColor: C.fondSecondaire }]}
-                  onPress={() =>
-                    setCategoriesInchangeesOuvert(!categoriesInchangeesOuvert)
-                  }
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.tiroirBoutonTexte, { color: C.texte }]}>
-                    Voir les catégories sans changement (
-                    {categoriesCompareesInchangees.length})
-                  </Text>
-                  <Text style={[styles.tiroirChevron, { color: C.texteMuted }]}>
-                    {categoriesInchangeesOuvert ? "▾" : "▸"}
-                  </Text>
-                </TouchableOpacity>
-                {categoriesInchangeesOuvert &&
-                  categoriesCompareesInchangees.map(({ env }) => {
-                    const pct =
-                      env.budget > 0
-                        ? Math.round((env.depense / env.budget) * 100)
-                        : 0;
-                    return (
-                      <View
-                        key={env.id}
-                        style={[styles.cbarRow, { marginTop: 10 }]}
-                      >
-                        <Text
-                          style={[styles.cbarLabel, { color: C.texte }]}
-                          numberOfLines={1}
-                        >
-                          {env.nom}
-                        </Text>
-                        <View
-                          style={[
-                            styles.cbarTrack,
-                            { backgroundColor: C.separateur },
-                          ]}
-                        >
-                          <BarreCbarAnimee
-                            pourcentage={Math.min(pct, 100)}
-                            couleur={env.couleur}
-                            style={styles.cbarFill}
-                          />
-                        </View>
-                        <TouchableOpacity
-                          onPress={() => setComparaisonEnPourcentage((v) => !v)}
-                          activeOpacity={0.6}
-                        >
-                          <Text
-                            style={[styles.cbarVal, { color: C.texteMuted }]}
-                          >
-                            {comparaisonEnPourcentage ? "0%" : "0 €"}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
-              </View>
-            )}
-
-            {depenseMoisPrec > 0 && (
-              <Text style={[styles.compareFooter, { color: C.texteMuted }]}>
-                Total ce mois : {formaterMontant(depenseMoisActuel)} € vs {formaterMontant(depenseMoisPrec)} € le
-                mois dernier
-              </Text>
-            )}
-          </View>
-          )}
-        </TiroirStats>
-        </CibleTutoriel>
-
-        {/* Graphique 4 — balance du couple : remplace l'ancienne bannière
-            texte equilibreLabel (comparaison 50/50 implicite sur TOUTES les
-            dépenses) par un calcul réel sur les dépenses COMMUNES
-            uniquement (contributionsCommunes), adaptable à 3 modes, avec
-            action de remboursement. */}
-        {estDansUnEspace &&
-          vueActive === "partage" &&
-          contributionsCommunes.totalCommun > 0 && (
-            <CibleTutoriel
-              id="tiroir-balance-couple"
-              onMesure={mesurerCibleTutoriel}
-              cleFocus={cleFocusTutoriel}
-            >
-              <TiroirStats
-                titre="Balance partagée"
-                labelTemporel={LABEL_MOIS_ACTUEL}
-                forcerOuvert={tiroirsForcesOuverts.has("balance-couple")}
-              >
-                <View style={styles.modeBalanceRow}>
-                  {(
-                    [
-                      { valeur: "50_50" as const, label: "50/50", info: null },
-                      {
-                        valeur: "revenus" as const,
-                        label: "Revenus",
-                        info: {
-                          titre: "Contribution proportionnelle aux revenus",
-                          message:
-                            "Chacun contribue selon ce qu'il gagne. Si Maëlys gagne 2x plus que Louis, elle contribue 2x plus aux dépenses communes.",
-                        },
-                      },
-                      {
-                        valeur: "personnalise" as const,
-                        label: "Personnalisé",
-                        info: {
-                          titre: "Contribution personnalisée",
-                          message:
-                            "Définissez librement le pourcentage de contribution de chaque personne avec le curseur ci-dessous.",
-                        },
-                      },
-                    ]
-                  ).map((option) => (
-                    <TouchableOpacity
-                      key={option.valeur}
-                      style={[
-                        styles.modeBalanceChip,
-                        { borderColor: C.separateur },
-                        modeBalance === option.valeur && {
-                          backgroundColor: C.purple,
-                          borderColor: C.purple,
-                        },
-                      ]}
-                      onPress={() =>
-                        changerModeBalance(option.valeur, ratioPersonnalise)
-                      }
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.modeBalanceChipTexte,
-                          {
-                            color:
-                              modeBalance === option.valeur
-                                ? "#FFFFFF"
-                                : C.texte,
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {option.label}
-                      </Text>
-                      {/* RÈGLE : bulle d'info — demande du 2026-09-13. Pas de
-                          tooltip flottant custom (trop complexe) : un simple
-                          Alert au tap. TouchableOpacity imbriqué dans le chip
-                          parent — React Native ne fait remonter le press qu'au
-                          responder le plus interne, jamais aux deux à la
-                          fois, donc pas de risque de déclencher aussi
-                          changerModeBalance en tapant l'icône. hitSlop élargit
-                          la zone tactile sans agrandir visuellement l'icône
-                          (14px max, cf. contrainte visuelle). */}
-                      {option.info && (
-                        <TouchableOpacity
-                          onPress={() =>
-                            Alert.alert(option.info!.titre, option.info!.message)
-                          }
-                          hitSlop={8}
-                          activeOpacity={0.6}
-                          // RÈGLE : ajoutés le 2026-09-17 (bug P048) —
-                          // icône "i" sans accessibilité, contrairement au
-                          // reste de cet écran (ex. boutons "Fermer" des
-                          // modales de détail).
-                          accessibilityRole="button"
-                          accessibilityLabel={`En savoir plus sur ${option.label}`}
-                        >
-                          {/* RÈGLE : color: C.texteMuted (demande du
-                              2026-09-14) — jamais de couleur hardcodée
-                              teal/vert sur cette icône, même quand le chip
-                              est actif (fond violet) : la même couleur de
-                              texte secondaire standard partout, pas de
-                              variante blanche conditionnelle. */}
-                          <Ionicons
-                            name="information-circle-outline"
-                            size={14}
-                            color={C.texteMuted}
-                          />
-                        </TouchableOpacity>
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                {modeBalance === "personnalise" && (
-                  <View style={{ marginBottom: 14 }}>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: C.texteMuted,
-                        marginBottom: 4,
-                      }}
-                    >
-                      {membrePartenaire?.prenom || "Ton/ta partenaire"}{" "}
-                      contribue {Math.round(ratioPersonnalise * 100)}% des
-                      dépenses communes
-                    </Text>
-                    <Slider
-                      style={{ width: "100%", height: 40 }}
-                      minimumValue={0}
-                      maximumValue={1}
-                      value={ratioPersonnalise}
-                      onSlidingComplete={(v) =>
-                        changerModeBalance("personnalise", v)
-                      }
-                      minimumTrackTintColor={C.purple}
-                      maximumTrackTintColor={C.separateur}
-                      thumbTintColor={C.purple}
-                    />
-                  </View>
-                )}
-
-                <View style={styles.jaugeBarre}>
-                  <View
-                    style={{
-                      flex: Math.max(contributionsCommunes.moiCommun, 0),
-                      backgroundColor: couleurMoi,
-                    }}
-                  />
-                  <View
-                    style={{
-                      flex: Math.max(
-                        contributionsCommunes.partenaireCommun,
-                        0,
-                      ),
-                      backgroundColor: couleurPartenaire,
-                    }}
-                  />
-                </View>
-                <View style={styles.balanceBarreLabelsRow}>
-                  <Text
-                    style={[styles.balanceBarreMontant, { color: C.texte }]}
-                  >
-                    Toi · {formaterMontant(contributionsCommunes.moiCommun)} €
-                  </Text>
-                  <Text
-                    style={[styles.balanceBarreMontant, { color: C.texte }]}
-                  >
-                    {membrePartenaire?.prenom || "Partenaire"} ·{" "}
-                    {formaterMontant(contributionsCommunes.partenaireCommun)} €
-                  </Text>
-                </View>
-
-                {balanceLabel && (
-                  <View
-                    style={[
-                      styles.equilibreLigne,
-                      {
-                        backgroundColor: C.carte,
-                        borderColor: C.carteBorder,
-                        marginTop: 12,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="scale-outline"
-                      size={14}
-                      color={C.texteMuted}
-                    />
-                    <Text
-                      style={[styles.equilibreLigneTexte, { color: C.texte }]}
-                      numberOfLines={2}
-                    >
-                      {balanceLabel}
-                    </Text>
-                  </View>
-                )}
-
-                {Math.abs(balanceMontant) > 0.5 &&
-                  (remboursements.length > 0 ? (
-                    <View
-                      style={[
-                        styles.banniereInfo,
-                        { backgroundColor: C.vertLight, marginTop: 10 },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.banniereInfoTexte, { color: C.texte }]}
-                      >
-                        Remboursé ce mois-ci
-                      </Text>
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      style={[
-                        styles.btnAdopterScenario,
-                        { backgroundColor: C.purple },
-                      ]}
-                      onPress={confirmerRemboursement}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.btnAdopterScenarioTexte}>
-                        Marquer comme remboursé
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-              </TiroirStats>
-            </CibleTutoriel>
-          )}
-
-        <CibleTutoriel
-          id="tiroir-evolution"
-          onMesure={mesurerCibleTutoriel}
-          cleFocus={cleFocusTutoriel}
-        >
-        <TiroirStats
-          titre="Évolution dans le temps"
-          labelTemporel={labelPeriode}
-          indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
-          forcerOuvert={tiroirsForcesOuverts.has("evolution")}
-        >
-          {/* Masqué quand un filtre "Par catégorie" est actif : Budget et
-              Épargne ne varient pas selon la catégorie sélectionnée, donc ce
-              graphique n'apporte plus d'information pertinente dans ce
-              contexte — seul "Dépensé vs dépenses prévues" (plus bas) reste
-              recalculé et utile avec un filtre catégorie. */}
-          {!nomFiltreActif && (
-            <>
-              <View
-                style={[
-                  styles.sectionLabelRow,
-                  { marginTop: 0, justifyContent: "space-between" },
-                ]}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Ionicons name="trending-up" size={13} color={C.texteMuted} />
-                  <Text
-                    style={[
-                      styles.sectionLabel,
-                      { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
-                    ]}
-                  >
-                    Évolution
-                  </Text>
-                </View>
-              </View>
-              <View
-                style={[
-                  styles.chartCard,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.carteBorder,
-                  },
-                ]}
-              >
-                <GraphiqueEvolutionMulti
-                  key={nbMoisSelectionne}
-                  series={[
-                    {
-                      cle: "disponible",
-                      label: "Budget",
-                      couleur: C.purple,
-                      donnees: donneesDisponibleConsolidees,
-                    },
-                    {
-                      cle: "epargne",
-                      label: "Épargne",
-                      couleur: C.bleuGris,
-                      donnees: donneesEpargneConsolidees,
-                    },
-                    {
-                      cle: "depenses",
-                      label: "Dépenses",
-                      couleur: C.accent,
-                      donnees: donneesReellesConsolidees,
-                    },
-                  ]}
-                  labels={labels}
-                  couleurs={C}
-                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
-                />
-              </View>
-            </>
-          )}
-
-          {!filtreEstEntreesUniquement && !filtreEstDepensesUniquement && (
-            <>
-              <View
-                style={[
-                  styles.sectionLabelRow,
-                  { justifyContent: "space-between", alignItems: "flex-start" },
-                ]}
-              >
-                <View>
-                  <Text
-                    style={[
-                      styles.sectionLabel,
-                      { color: C.texteMuted, marginTop: 8, marginBottom: 0 },
-                    ]}
-                  >
-                    Dépensé vs dépenses prévues
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => setDepenseVsPrevuEnPourcentage((v) => !v)}
-                    activeOpacity={0.6}
-                    hitSlop={{ top: 4, bottom: 4, left: 0, right: 8 }}
-                  >
-                    <Text
-                      style={[
-                        styles.depensePrevuDelta,
-                        {
-                          color:
-                            deltaPeriodeEuros <= 0 ? C.accentText : C.peachText,
-                        },
-                      ]}
-                    >
-                      {depenseVsPrevuEnPourcentage
-                        ? `${deltaPeriodePct > 0 ? "+" : ""}${deltaPeriodePct}%`
-                        : `${deltaPeriodeEuros > 0 ? "+" : ""}${formaterMontant(deltaPeriodeEuros)} €`}{" "}
-                      vs prévu
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-              <View
-                style={[
-                  styles.chartCard,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.carteBorder,
-                  },
-                ]}
-              >
-                <GraphiqueLignes
-                  donneesReelles={donneesReellesPourGraphique}
-                  donneesPrevisionnelles={donneesPrevisionnellesPourGraphique}
-                  labels={labels}
-                  couleurs={C}
-                />
-                <View style={styles.legendeRow}>
-                  {/* Détail par catégorie tapable uniquement quand un
-                      filtre est actif : sans filtre, le total EST déjà le
-                      détail (une seule "catégorie" implicite : tout), donc
-                      il n'y a rien de plus pertinent à montrer. */}
-                  {nomFiltreActif ? (
-                    <TouchableOpacity
-                      style={styles.legendeItem}
-                      onPress={() => setDetailFiltreType("reel")}
-                      activeOpacity={0.6}
-                    >
-                      <View
-                        style={[styles.legendeDot, { backgroundColor: C.accent }]}
-                      />
-                      <Text
-                        style={[
-                          styles.legendeTexte,
-                          { color: C.texteMuted, textDecorationLine: "underline" },
-                        ]}
-                      >
-                        Dépensé
-                      </Text>
-                    </TouchableOpacity>
-                  ) : (
-                    <View style={styles.legendeItem}>
-                      <View
-                        style={[styles.legendeDot, { backgroundColor: C.accent }]}
-                      />
-                      <Text style={[styles.legendeTexte, { color: C.texteMuted }]}>
-                        Dépensé
-                      </Text>
-                    </View>
-                  )}
-                  {nomFiltreActif ? (
-                    <TouchableOpacity
-                      style={styles.legendeItem}
-                      onPress={() => setDetailFiltreType("prevu")}
-                      activeOpacity={0.6}
-                    >
-                      <View
-                        style={[styles.legendeDot, { backgroundColor: C.peach }]}
-                      />
-                      <Text
-                        style={[
-                          styles.legendeTexte,
-                          { color: C.texteMuted, textDecorationLine: "underline" },
-                        ]}
-                      >
-                        Dépenses prévues
-                      </Text>
-                    </TouchableOpacity>
-                  ) : (
-                    <View style={styles.legendeItem}>
-                      <View
-                        style={[styles.legendeDot, { backgroundColor: C.peach }]}
-                      />
-                      <Text style={[styles.legendeTexte, { color: C.texteMuted }]}>
-                        Dépenses prévues
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              </View>
-            </>
-          )}
-
-          {filtreEstEntreesUniquement && (
-            <>
-              <Text
-                style={[
-                  styles.sectionLabel,
-                  { color: C.texteMuted, marginTop: 8, marginBottom: 0 },
-                ]}
-              >
-                Évolution de tes entrées d&apos;argent
-              </Text>
-              <View
-                style={[
-                  styles.chartCard,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.carteBorder,
-                  },
-                ]}
-              >
-                <GraphiqueEvolutionMulti
-                  key={nbMoisSelectionne}
-                  series={seriesEntrees}
-                  labels={labels}
-                  couleurs={C}
-                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
-                />
-              </View>
-            </>
-          )}
-
-          {filtreEstDepensesUniquement && (
-            <>
-              <Text
-                style={[
-                  styles.sectionLabel,
-                  { color: C.texteMuted, marginTop: 8, marginBottom: 0 },
-                ]}
-              >
-                Évolution de tes dépenses
-              </Text>
-              <View
-                style={[
-                  styles.chartCard,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.carteBorder,
-                  },
-                ]}
-              >
-                <GraphiqueEvolutionMulti
-                  key={nbMoisSelectionne}
-                  series={seriesDepenses}
-                  labels={labels}
-                  couleurs={C}
-                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
-                />
-              </View>
-            </>
-          )}
-        </TiroirStats>
-        </CibleTutoriel>
-
-        {repartitionTiroirVisible && (
-          <CibleTutoriel
-            id="tiroir-repartition"
-            onMesure={mesurerCibleTutoriel}
-            cleFocus={cleFocusTutoriel}
-          >
-            <TiroirStats
-              titre="Répartition"
-              labelTemporel={labelPeriode}
-              forcerOuvert={tiroirsForcesOuverts.has("repartition")}
-            >
-              {/* Graphique 2 — évolution 6 mois des dépenses communes :
-                  même composant GraphiqueBarresEmpilees que "Répartition par
-                  personne" juste en dessous, labels = mois (au lieu de
-                  noms de catégorie), 2 séries Moi/Partenaire (au lieu de 3
-                  Moi/Partenaire/Commun — ici tout est déjà "commun" par
-                  construction, cf. RÈGLE sur seriesEvolutionCommune plus
-                  haut). */}
-              {estDansUnEspace &&
-                vueActive === "partage" &&
-                contributionsCommunes.nomsCommuns.size > 0 && (
-                  <>
-                    <Text
-                      style={[
-                        styles.sectionLabel,
-                        { color: C.texteMuted, marginTop: 0 },
-                      ]}
-                    >
-                      Évolution des dépenses communes (6 derniers mois)
-                    </Text>
-                    <View
-                      style={[
-                        styles.chartCard,
-                        {
-                          backgroundColor:
-                            theme === "sombre" ? C.carte : "#FAFAFA",
-                          borderColor: C.carteBorder,
-                        },
-                      ]}
-                    >
-                      <GraphiqueBarresEmpilees
-                        series={seriesEvolutionCommune}
-                        labels={labelsEvolutionCommune}
-                        couleurs={C}
-                        mode="euro"
-                      />
-                    </View>
-                  </>
-                )}
-
-              {estDansUnEspace &&
-                vueActive === "partage" &&
-                repartitionParPersonne.length > 0 && (
-                  <>
-                    <Text
-                      style={[
-                        styles.sectionLabel,
-                        { color: C.texteMuted, marginTop: 16 },
-                      ]}
-                    >
-                      Répartition par personne ({LABEL_MOIS_ACTUEL})
-                    </Text>
-                    <View
-                      style={[
-                        styles.chartCard,
-                        {
-                          backgroundColor:
-                            theme === "sombre" ? C.carte : "#FAFAFA",
-                          borderColor: C.carteBorder,
-                        },
-                      ]}
-                    >
-                      <GraphiqueRepartitionCategoriePersonne
-                        segments={repartitionParPersonne}
-                        labelPartenaire={membrePartenaire?.prenom || "Partenaire"}
-                        couleurMoi={couleurMoi}
-                        couleurPartenaire={couleurPartenaire}
-                        couleurs={C}
-                      />
-                    </View>
-                  </>
-                )}
-
-              {repartitionDepenses.length > 0 && (
-                <>
-                  <Text style={[styles.sectionLabel, { color: C.texteMuted, marginTop: 0 }]}>
-                    Répartition des dépenses
-                  </Text>
-                  <View
-                    style={[
-                      styles.chartCard,
-                      {
-                        backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                        borderColor: C.carteBorder,
-                      },
-                    ]}
-                  >
-                    <JaugeRepartition segments={repartitionDepenses} couleurs={C} />
-                  </View>
-                </>
-              )}
-
-              {repartitionEntrees.length > 0 && (
-                <>
-                  <Text
-                    style={[
-                      styles.sectionLabel,
-                      { color: C.texteMuted, marginTop: 8 },
-                    ]}
-                  >
-                    Entrées d&apos;argent
-                  </Text>
-                  <View
-                    style={[
-                      styles.chartCard,
-                      {
-                        backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                        borderColor: C.vertLight,
-                      },
-                    ]}
-                  >
-                    <JaugeRepartition segments={repartitionEntrees} couleurs={C} />
-                  </View>
-                </>
-              )}
-
-              {topDepensesTri.length > 0 && (
-                <>
-                  <Text
-                    style={[
-                      styles.sectionLabel,
-                      { color: C.texteMuted, marginTop: 8 },
-                    ]}
-                  >
-                    Top dépenses
-                  </Text>
-                  {topDepensesTri.map((dep, i) => (
-                    <View
-                      key={i}
-                      style={[styles.topItem, { borderBottomColor: C.separateur }]}
-                    >
-                      <View
-                        style={[styles.topRank, { backgroundColor: dep.couleur }]}
-                      >
-                        <Text style={styles.topRankTexte}>{i + 1}</Text>
-                      </View>
-                      <Text
-                        style={[styles.topNom, { color: C.texte }]}
-                        numberOfLines={1}
-                      >
-                        {dep.nom}
-                      </Text>
-                      <Text style={[styles.topMontant, { color: C.texte }]}>
-                        {formaterMontant(dep.montant)} €
-                      </Text>
-                    </View>
-                  ))}
-                </>
-              )}
-            </TiroirStats>
-          </CibleTutoriel>
+        ) : (
+          <>
+            {blocVueEnsemble}
+            {blocBalancePartagee}
+            {blocEvolution}
+            {blocRepartition}
+            {blocParCategorie}
+            {blocCeMois}
+            {blocRetenir}
+          </>
         )}
-
-        {/* RÈGLE : masqué entièrement en vue partagée — "Entrées et dépenses
-            par catégorie" est un détail trop individuel pour avoir une
-            valeur "couple" (demande explicite). Cf. le filtre symétrique
-            sur ETAPES_STATS plus haut, sinon le tutoriel Stats resterait
-            bloqué sur cette étape pour un compte en vue Partagé. */}
-        {!(estDansUnEspace && vueActive === "partage") && (
-        <CibleTutoriel
-          id="tiroir-par-categorie"
-          onMesure={mesurerCibleTutoriel}
-          cleFocus={cleFocusTutoriel}
-        >
-        <TiroirStats
-          titre="Entrées et dépenses par catégorie"
-          labelTemporel={labelPeriode}
-          indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
-          forcerOuvert={tiroirsForcesOuverts.has("par-categorie")}
-        >
-          {seriesDepensesParCategorie.length > 0 && (
-            <>
-              <View
-                style={[
-                  styles.sectionLabelRow,
-                  {
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginTop: 0,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sectionLabel,
-                    { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
-                  ]}
-                >
-                  Dépenses par catégorie
-                </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <TouchableOpacity
-                    onPress={() => setModeDepensesCategorie("pct")}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
-                  >
-                    <Text
-                      style={[
-                        styles.toggleModeTexte,
-                        {
-                          color:
-                            modeDepensesCategorie === "pct"
-                              ? C.accent
-                              : C.texteMuted,
-                        },
-                      ]}
-                    >
-                      %
-                    </Text>
-                  </TouchableOpacity>
-                  <Text style={{ color: C.texteMuted, fontSize: 12 }}>/</Text>
-                  <TouchableOpacity
-                    onPress={() => setModeDepensesCategorie("euro")}
-                    hitSlop={{ top: 6, bottom: 6, left: 2, right: 6 }}
-                  >
-                    <Text
-                      style={[
-                        styles.toggleModeTexte,
-                        {
-                          color:
-                            modeDepensesCategorie === "euro"
-                              ? C.accent
-                              : C.texteMuted,
-                        },
-                      ]}
-                    >
-                      €
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-              <View
-                style={[
-                  styles.chartCard,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.carteBorder,
-                  },
-                ]}
-              >
-                <GraphiqueBarresEmpilees
-                  series={seriesDepensesParCategorie}
-                  labels={labels}
-                  couleurs={C}
-                  mode={modeDepensesCategorie}
-                  onTapLegende={(cle) =>
-                    ouvrirDetailCategorieParMois(seriesDepensesParCategorie, cle)
-                  }
-                />
-              </View>
-            </>
-          )}
-
-          {seriesEntreesParCategorie.length > 0 && (
-            <>
-              <View
-                style={[
-                  styles.sectionLabelRow,
-                  {
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginTop: 8,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sectionLabel,
-                    { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
-                  ]}
-                >
-                  Entrées d&apos;argent par catégorie
-                </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <TouchableOpacity
-                    onPress={() => setModeEntreesCategorie("pct")}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
-                  >
-                    <Text
-                      style={[
-                        styles.toggleModeTexte,
-                        {
-                          color:
-                            modeEntreesCategorie === "pct"
-                              ? C.accent
-                              : C.texteMuted,
-                        },
-                      ]}
-                    >
-                      %
-                    </Text>
-                  </TouchableOpacity>
-                  <Text style={{ color: C.texteMuted, fontSize: 12 }}>/</Text>
-                  <TouchableOpacity
-                    onPress={() => setModeEntreesCategorie("euro")}
-                    hitSlop={{ top: 6, bottom: 6, left: 2, right: 6 }}
-                  >
-                    <Text
-                      style={[
-                        styles.toggleModeTexte,
-                        {
-                          color:
-                            modeEntreesCategorie === "euro"
-                              ? C.accent
-                              : C.texteMuted,
-                        },
-                      ]}
-                    >
-                      €
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-              <View
-                style={[
-                  styles.chartCard,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.vertLight,
-                  },
-                ]}
-              >
-                <GraphiqueBarresEmpilees
-                  series={seriesEntreesParCategorie}
-                  labels={labels}
-                  couleurs={C}
-                  mode={modeEntreesCategorie}
-                  onTapLegende={(cle) =>
-                    ouvrirDetailCategorieParMois(seriesEntreesParCategorie, cle)
-                  }
-                />
-              </View>
-            </>
-          )}
-        </TiroirStats>
-        </CibleTutoriel>
-        )}
-
-        {objectifsAvecDelta.length > 0 && (
-          <CibleTutoriel
-            id="tiroir-ce-mois"
-            onMesure={mesurerCibleTutoriel}
-            cleFocus={cleFocusTutoriel}
-          >
-          <TiroirStats
-            titre="Ce mois-ci"
-            labelTemporel={LABEL_MOIS_ACTUEL}
-            forcerOuvert={tiroirsForcesOuverts.has("ce-mois")}
-          >
-            {objectifsAvecDelta.map((obj) => (
-              <View
-                key={obj.id}
-                style={[
-                  styles.objectifStatItem,
-                  {
-                    backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                    borderColor: C.carteBorder,
-                  },
-                ]}
-              >
-                <View style={styles.objectifStatHeader}>
-                  <Text
-                    style={[styles.objectifStatNom, { color: C.texte }]}
-                    numberOfLines={1}
-                  >
-                    {obj.nom}
-                  </Text>
-                  <Text style={[styles.objectifStatPct, { color: obj.couleur }]}>
-                    {Math.round(obj.pct)}%
-                  </Text>
-                </View>
-                <View style={[styles.cbarTrack, { backgroundColor: C.separateur }]}>
-                  <BarreCbarAnimee
-                    pourcentage={obj.pct}
-                    couleur={obj.couleur}
-                    style={styles.cbarFill}
-                  />
-                </View>
-                {obj.moisRestants !== null && (
-                  <Text
-                    style={[styles.objectifStatEstimation, { color: C.texteMuted }]}
-                  >
-                    À ce rythme, encore environ {obj.moisRestants} mois.
-                  </Text>
-                )}
-                {obj.rythmeInsuffisant && (
-                  <Text
-                    style={[styles.objectifStatEstimation, { color: C.texteMuted }]}
-                  >
-                    Rythme actuel insuffisant pour estimer une date
-                  </Text>
-                )}
-                <View style={styles.objectifStatFooter}>
-                  <Text
-                    style={[styles.objectifStatMontant, { color: C.texteMuted }]}
-                  >
-                    {formaterMontant(obj.actuel)} € / {formaterMontant(obj.cible)} €
-                  </Text>
-                  {obj.delta !== null && (
-                    <Text
-                      style={[
-                        styles.objectifStatDelta,
-                        { color: obj.delta >= 0 ? C.accentText : C.peachText },
-                      ]}
-                    >
-                      {obj.delta >= 0 ? "+" : ""}
-                      {formaterMontant(obj.delta)}€ vs mois dernier
-                    </Text>
-                  )}
-                </View>
-              </View>
-            ))}
-          </TiroirStats>
-          </CibleTutoriel>
-        )}
-
-        <TiroirStats
-          titre="Ce qu'il faut retenir"
-          labelTemporel={labelPeriode}
-          ouvertParDefaut
-        >
-          <View
-            style={[
-              styles.insightCard,
-              {
-                backgroundColor: theme === "sombre" ? C.carte : C.purpleLight,
-                borderWidth: theme === "sombre" ? 0.5 : 0,
-                borderColor: C.carteBorder,
-              },
-            ]}
-          >
-            {/* RÈGLE À NE JAMAIS CASSER : le tout premier insight reste
-                toujours gratuit, quel que soit tonBilanVisible — les
-                suivants sont regroupés derrière un seul bloc verrouillé
-                (InsightVerrouille), pas un par insight. */}
-            {insights.length > 0 && (
-              <View style={styles.insightItem}>
-                <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
-                <Text style={[styles.insightTexte, { color: C.purpleText }]}>
-                  {insights[0]}
-                </Text>
-              </View>
-            )}
-            {insights.length > 1 && (
-              <InsightVerrouille
-                deverrouille={tonBilanVisible}
-                onDeverrouille={() => setTonBilanDebloque(true)}
-              >
-                {insights.slice(1).map((txt, i) => (
-                  <View
-                    key={i + 1}
-                    style={[styles.insightItem, styles.insightItemBorder, { borderTopColor: C.separateur }]}
-                  >
-                    <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
-                    <Text style={[styles.insightTexte, { color: C.purpleText }]}>
-                      {txt}
-                    </Text>
-                  </View>
-                ))}
-              </InsightVerrouille>
-            )}
-          </View>
-        </TiroirStats>
 
         <View style={{ height: 40 }} />
+        </ConteneurLargeurBureau>
       </ScrollView>
 
       <Modal
@@ -7492,6 +7611,9 @@ export default function Analytics() {
                               labels={labelsSimulation}
                               couleurs={C}
                               hauteurGraphique={CHART_H_SIMULATEUR}
+                              // Bureau web : largeur de la modale (760 − 2×26
+                              // de padding, arrondi à 680), jamais CHART_W.
+                              largeur={estBureauWeb ? 680 : undefined}
                             />
                           </View>
                           <View style={styles.simulateurLegende}>
@@ -8028,6 +8150,15 @@ function raisonPrincipaleVariation(
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#FFFFFF", paddingHorizontal: 20 },
   header: { marginTop: 60, marginBottom: 16 },
+  // Bureau web uniquement : marges plus larges, pas de barre de statut à
+  // dégager (marginTop 60 mobile).
+  containerBureau: { paddingHorizontal: 32 },
+  headerBureau: { marginTop: 24 },
+  // Bureau web uniquement (cf. RÈGLE "TIROIRS RÉORGANISÉS" — gap et flex
+  // repris dans largeurGraphiqueColonneGaucheBureau).
+  bureauDeuxColonnes: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
+  bureauColonneGauche: { flex: 3, minWidth: 0 },
+  bureauColonneDroite: { flex: 2, minWidth: 0 },
   headerRow: {
     flexDirection: "row",
     alignItems: "flex-start",

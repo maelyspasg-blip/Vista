@@ -50,3 +50,4 @@ app-example
 # journal généré par scripts/start_loop.sh/stop_loop.sh/loop_autonome.sh —
 # change à chaque exécution locale, jamais versionné (cf. audit du 2026-09-07)
 scripts/loop_log.txt
+dist-web/

@@ -268,6 +268,14 @@ export default function Connexion() {
             un autre bouton custom. Séparateur "ou" partagé, affiché dès
             qu'AU MOINS un des deux boutons peut apparaître — jamais
             affiché seul sans bouton en dessous. */}
+        {/* Web (2026-11-19) : Apple/Google sont des modules natifs, jamais
+            affichés ici (gates iOS ci-dessous) — une mention discrète
+            indique où les trouver. */}
+        {Platform.OS === "web" && (
+          <Text style={[styles.mentionConnexionMobile, { color: C.texteMuted }]}>
+            La connexion via Apple ou Google est disponible sur l’app mobile.
+          </Text>
+        )}
         {(appleDisponible || Platform.OS === "ios") && (
           <>
             <View style={styles.separateurConteneur}>
@@ -413,6 +421,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 1,
   },
+  mentionConnexionMobile: { fontSize: 12, textAlign: "center", marginTop: 20 },
   separateurTexte: {
     fontSize: 13,
     marginHorizontal: 12,

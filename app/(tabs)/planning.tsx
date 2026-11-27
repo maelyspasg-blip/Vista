@@ -43,7 +43,12 @@ import {
   parseDateFixeLocale,
   useObjectifs,
 } from "../store";
-import { styleModaleTablette, useEstTablette } from "../useTablette";
+import {
+  styleModaleTablette,
+  useEstBureauWeb,
+  useEstTablette,
+} from "../useTablette";
+import { ConteneurLargeurBureau } from "../../components/ConteneurLargeurBureau";
 import { useTheme } from "../ThemeContext";
 import { useAccessibilite } from "../AccessibiliteContext";
 import { useGuest } from "../GuestContext";
@@ -70,6 +75,10 @@ const JOURS_SEMAINE = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 const HEURES = Array.from({ length: 24 }, (_, i) => `${i}h`);
 const HEURE_DEBUT = 0;
 const HAUTEUR_HEURE = 56;
+// Bureau web uniquement : colonne des heures élargie (32 sur mobile, cf.
+// styles.heuresCol) — les 2 espaceurs d'alignement de la vue Semaine
+// (en-tête des jours, ligne "toute la journée") suivent cette valeur.
+const LARGEUR_COL_HEURES_BUREAU = 48;
 const ORDRE_VUES = ["jour", "semaine", "mois"] as const;
 
 // Décalage de défilement initial pour ouvrir la grille sur les heures de
@@ -275,6 +284,8 @@ function TapZone({
 export default function Planning() {
   const objStore = useObjectifs();
   const estTablette = useEstTablette();
+  // Bureau web : cf. RÈGLE "MODE BUREAU WEB", app/useTablette.ts.
+  const estBureauWeb = useEstBureauWeb();
   const { theme, couleurs: C } = useTheme();
   const { reduireAnimations } = useAccessibilite();
   const router = useRouter();
@@ -330,7 +341,31 @@ export default function Planning() {
   } = useCiblesTutoriel();
   const { setSwipeOngletsActif } = usePagerSwipe();
 
-  const [vue, setVue] = useState<"jour" | "semaine" | "mois">("jour");
+  // RÈGLE À NE JAMAIS CASSER — VUE PAR DÉFAUT (2026-11-27) : "semaine" en
+  // bureau web (meilleur usage de la largeur), "jour" partout ailleurs
+  // (mobile inchangé). EXCEPTION : tant que le tutoriel Planning n'a pas été
+  // vu, toujours "jour" — sa cible "grille" n'existe QUE dans la vue Jour,
+  // et TutorielOverlay exige que TOUTES les cibles soient mesurées
+  // (toutesCiblesActivesMesurees, TutorielOverlay.tsx) : ouvrir en Semaine
+  // ferait disparaître silencieusement le tutoriel Planning ET bloquerait
+  // l'enchaînement vers celui de Statistiques. tutorielPlanningVu est déjà
+  // chargé depuis le profil à ce stade (app/_layout.tsx, avant le montage
+  // des onglets) — valeur initiale uniquement, jamais réimposée ensuite.
+  const [vue, setVue] = useState<"jour" | "semaine" | "mois">(() =>
+    estBureauWeb && tutorielPlanningVu ? "semaine" : "jour",
+  );
+  // Bureau web : si les tutoriels sont relancés (Profil) alors que Planning
+  // est déjà monté hors vue Jour, y revenir pour que la cible "grille"
+  // existe — même raison que ci-dessus. Mobile : inchangé (aucun effet).
+  // Ajustement pendant le rendu sur CHANGEMENT de tutorielPlanningVu
+  // (motif React recommandé), jamais un setState dans un useEffect
+  // (react-hooks/set-state-in-effect, baseline lint).
+  const [tutorielPlanningVuPrecedent, setTutorielPlanningVuPrecedent] =
+    useState(tutorielPlanningVu);
+  if (tutorielPlanningVuPrecedent !== tutorielPlanningVu) {
+    setTutorielPlanningVuPrecedent(tutorielPlanningVu);
+    if (estBureauWeb && !tutorielPlanningVu) setVue("jour");
+  }
   const [dateActuelle, setDateActuelle] = useState(new Date());
   const [maintenant, setMaintenant] = useState(() => new Date());
 
@@ -1120,7 +1155,11 @@ export default function Planning() {
   // déclenche aussi bien en cas de succès que d'annulation du geste), le
   // swipe entre onglets resterait bloqué en permanence après le premier
   // swipe de vue.
+  // Bureau web : swipe désactivé (un glisser horizontal à la souris
+  // changeait de vue par accident) — le sélecteur Jour/Semaine/Mois reste
+  // le seul moyen d'en changer. Mobile : inchangé (enabled(true)).
   const gesteSwipeVue = Gesture.Pan()
+    .enabled(!estBureauWeb)
     .runOnJS(true)
     .activeOffsetX([-40, 40])
     .failOffsetY([-12, 12])
@@ -1746,7 +1785,9 @@ export default function Planning() {
   // par l'utilisatrice). Valeur approximative posée en dur (pas mesurée
   // dynamiquement via onLayout) — à ajuster à nouveau si un futur
   // changement de mise en page du header/de la tab bar la rend imprécise.
-  const HAUTEUR_CHROME = 220; // header + sélecteur Jour/Semaine/Mois + tab bar
+  // Bureau web : pas de tab bar en bas (sidebar à gauche) → on retire sa
+  // hauteur (~49px). Mobile : 220, inchangé.
+  const HAUTEUR_CHROME = estBureauWeb ? 220 - 49 : 220; // header + sélecteur Jour/Semaine/Mois + tab bar
   const scrollJourRef = useRef<ScrollView>(null);
   useEffect(() => {
     if (vue !== "jour" || !memeJour(dateActuelle, AUJOURDHUI)) return;
@@ -1780,8 +1821,18 @@ export default function Planning() {
   ];
 
   return (
-    <View style={[styles.container, { backgroundColor: C.fondPage }]}>
-      <View style={styles.header}>
+    <View
+      style={[
+        styles.container,
+        estBureauWeb && styles.containerBureau,
+        { backgroundColor: C.fondPage },
+      ]}
+    >
+      {/* Bureau web : tout l'écran (header, sélecteur, vues) plafonné à
+          1200px et centré ; etirer car les vues Jour/Semaine/Mois occupent
+          toute la hauteur. Mobile : simple fragment. */}
+      <ConteneurLargeurBureau actif={estBureauWeb} etirer>
+      <View style={[styles.header, estBureauWeb && styles.headerBureau]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text style={[styles.titre, { color: C.texte }]}>Planning</Text>
           <SwitcherEspacePartage />
@@ -1895,13 +1946,22 @@ export default function Planning() {
         id="vue"
         onMesure={mesurerCibleTutoriel}
         cleFocus={cleFocusTutoriel}
+        // Bureau web : sélecteur à largeur fixe aligné à gauche — posé sur
+        // la cible tutoriel (et pas seulement sur tabsRow) pour que le trou
+        // du tutoriel épouse le sélecteur, pas toute la largeur.
+        style={estBureauWeb ? styles.selecteurVueBureau : undefined}
       >
         <GestureDetector gesture={gesteSwipeVue}>
           <View style={[styles.tabsRow, { backgroundColor: C.fondSecondaire }]}>
             {(["jour", "semaine", "mois"] as const).map((v) => (
               <TapZone
                 key={v}
-                gesteExterne={gesteSwipeVue}
+                // Bureau web : swipe désactivé (.enabled(false)) — un tap qui
+                // attend l'échec d'un geste désactivé n'est jamais relâché
+                // par RNGH web (GestureHandlerOrchestrator, onHandlerStateChange
+                // ignore les handlers désactivés) : onglets morts. Mobile :
+                // inchangé.
+                gesteExterne={estBureauWeb ? undefined : gesteSwipeVue}
                 style={[
                   styles.tabBtn,
                   vue === v && [styles.tabBtnActif, { backgroundColor: C.carte }],
@@ -2082,7 +2142,7 @@ export default function Planning() {
                 }
               >
                 <View style={styles.timelineInner}>
-                  <View style={styles.heuresCol}>
+                  <View style={[styles.heuresCol, estBureauWeb && styles.heuresColBureau]}>
                     {HEURES.map((h, i) => {
                       const estHeureActuelle = i === heureActuelleIndex;
                       return (
@@ -2110,6 +2170,7 @@ export default function Planning() {
                           <Text
                             style={[
                               styles.heureTexte,
+                              estBureauWeb && styles.heureTexteBureau,
                               {
                                 color: estHeureActuelle
                                   ? "#c084fc"
@@ -2246,6 +2307,9 @@ export default function Planning() {
                   demande. N'enlève rien : le "+" du header reste actif sur
                   toutes les vues (point 4, "toujours accessible"), celui-ci
                   s'y ajoute. */}
+              {/* Bureau web : masqué, le "+" du header suffit (même
+                  décision que le "+" flottant d'Aperçu). */}
+              {!estBureauWeb && (
               <TouchableOpacity
                 style={[styles.fabPlanning, { backgroundColor: C.purple }]}
                 activeOpacity={0.8}
@@ -2255,6 +2319,7 @@ export default function Planning() {
               >
                 <Text style={styles.fabPlanningTexte}>+</Text>
               </TouchableOpacity>
+              )}
             </View>
           )}
 
@@ -2272,7 +2337,7 @@ export default function Planning() {
               }}
             >
               <View style={styles.weekHeadRow}>
-                <View style={{ width: 32 }} />
+                <View style={{ width: estBureauWeb ? LARGEUR_COL_HEURES_BUREAU : 32 }} />
                 {joursSemaineVue.map(({ jourDate, estAujourdhui }, i) => (
                   <TouchableOpacity
                     key={i}
@@ -2283,7 +2348,13 @@ export default function Planning() {
                     activeOpacity={0.7}
                     onPress={() => ouvrirJour(jourDate)}
                   >
-                    <Text style={[styles.weekHeadNom, { color: C.texteMuted }]}>
+                    <Text
+                      style={[
+                        styles.weekHeadNom,
+                        estBureauWeb && styles.weekHeadNomBureau,
+                        { color: C.texteMuted },
+                      ]}
+                    >
                       {JOURS_SEMAINE[i]}
                     </Text>
                     <Text
@@ -2310,7 +2381,7 @@ export default function Planning() {
                 <View
                   style={[styles.weekAlldayRow, { borderColor: couleurGrillePlanning }]}
                 >
-                  <View style={{ width: 32 }} />
+                  <View style={{ width: estBureauWeb ? LARGEUR_COL_HEURES_BUREAU : 32 }} />
                   {joursSemaineVue.map(({ evsToutLaJournee }, i) => (
                     <View key={i} style={styles.weekAlldayCol}>
                       {evsToutLaJournee.map((ev) => (
@@ -2327,6 +2398,7 @@ export default function Planning() {
                           <Text
                             style={[
                               styles.weekAlldayTexte,
+                              estBureauWeb && styles.weekAlldayTexteBureau,
                               { color: ev.couleur },
                             ]}
                             numberOfLines={1}
@@ -2366,7 +2438,7 @@ export default function Planning() {
                   { borderColor: couleurGrillePlanning },
                 ]}
               >
-                <View style={styles.heuresCol}>
+                <View style={[styles.heuresCol, estBureauWeb && styles.heuresColBureau]}>
                   {HEURES.map((h) => (
                     <View
                       key={h}
@@ -2378,6 +2450,7 @@ export default function Planning() {
                       <Text
                         style={[
                           styles.heureTexte,
+                          estBureauWeb && styles.heureTexteBureau,
                           { color: couleurTexteGrilleSecondaire },
                         ]}
                       >
@@ -2454,6 +2527,7 @@ export default function Planning() {
                             <Text
                               style={[
                                 styles.weekEventBlockTexte,
+                                estBureauWeb && styles.weekEventBlockTexteBureau,
                                 { color: ev.couleur },
                               ]}
                               numberOfLines={2}
@@ -2526,7 +2600,8 @@ export default function Planning() {
                           evsToutLaJourneeJour(jourDate);
                         const evsHorairesMois = evsHorairesJour(jourDate);
                         const evs = [...evsToutLaJourneeMois, ...evsHorairesMois];
-                        const evsVisibles = evs.slice(0, 3);
+                        // Bureau web : 5 événements par case (cases plus grandes), 3 ailleurs.
+                        const evsVisibles = evs.slice(0, estBureauWeb ? 5 : 3);
                         const nbSupplementaires = evs.length - evsVisibles.length;
 
                         return (
@@ -2633,6 +2708,7 @@ export default function Planning() {
             </ScrollView>
           )}
       </View>
+      </ConteneurLargeurBureau>
 
       {Platform.OS === "ios" && (
         <InputAccessoryView nativeID={ACCESSORY_ID}>
@@ -3484,6 +3560,10 @@ export default function Planning() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 16 },
+  // Bureau web uniquement : marges plus larges, pas de barre de statut à
+  // dégager (marginTop 60 mobile).
+  containerBureau: { paddingHorizontal: 32 },
+  headerBureau: { marginTop: 24 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -3516,6 +3596,8 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     gap: 4,
   },
+  // Bureau web uniquement (cf. site d'appel, cible tutoriel "vue").
+  selecteurVueBureau: { width: 360, alignSelf: "flex-start" },
   tabBtn: {
     flex: 1,
     paddingVertical: 9,
@@ -3566,6 +3648,12 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   heuresCol: { width: 32 },
+  // Bureau web uniquement (lisibilité, cf. LARGEUR_COL_HEURES_BUREAU).
+  heuresColBureau: { width: LARGEUR_COL_HEURES_BUREAU },
+  heureTexteBureau: { fontSize: 12 },
+  weekHeadNomBureau: { fontSize: 12 },
+  weekAlldayTexteBureau: { fontSize: 11 },
+  weekEventBlockTexteBureau: { fontSize: 12 },
   heureRow: {
     height: HAUTEUR_HEURE,
     justifyContent: "flex-start",

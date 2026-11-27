@@ -45,6 +45,8 @@ import Svg, { Circle } from "react-native-svg";
 import { calculerScrollAutoTutoriel } from "../../utils/tutorielScroll";
 import { CartesCategoriesSupprimees } from "../CartesCategoriesSupprimees";
 import { BarreProgression, useLargeurAnimee } from "../BarreProgression";
+import { MontantFixe } from "../../components/MontantFixe";
+import { ConteneurLargeurBureau } from "../../components/ConteneurLargeurBureau";
 import { NombreAnime } from "../NombreAnime";
 import { CocheAnimee } from "../CocheAnimee";
 import { ColorPicker, PALETTE_COULEURS } from "../ColorPicker";
@@ -84,6 +86,7 @@ import { useAccessibilite } from "../AccessibiliteContext";
 import { AlerteBudgetBanner } from "../AlerteBudgetBanner";
 import {
   styleModaleTablette,
+  useEstBureauWeb,
   useEstTablette,
 } from "../useTablette";
 import { CibleTutoriel, useCiblesTutoriel } from "../CibleTutoriel";
@@ -264,14 +267,17 @@ function ligneConseil(conseil: Conseil, index: number, C: typeof COULEURS.clair)
 function DonutChart({
   data,
   couleurs: C,
+  taille = 140,
 }: {
   data: { couleur: string; valeur: number }[];
   couleurs: typeof COULEURS.clair;
+  // 140 partout (valeur historique) ; 200 en bureau web uniquement.
+  // Rayon et épaisseur gardent les proportions d'origine (55 et 20 pour 140).
+  taille?: number;
 }) {
   const total = data.reduce((acc, d) => acc + d.valeur, 0);
-  const taille = 140;
-  const rayon = 55;
-  const epaisseur = 20;
+  const rayon = (taille * 55) / 140;
+  const epaisseur = (taille * 20) / 140;
   const centre = taille / 2;
   const circonference = 2 * Math.PI * rayon;
 
@@ -449,6 +455,12 @@ function SectionCollapsable({
 export default function Dashboard() {
   const objStore = useObjectifs();
   const estTablette = useEstTablette();
+  const estBureauWeb = useEstBureauWeb();
+  // Grille 2 colonnes : iPad ET bureau web (décision du 2026-11-27 — la
+  // colonne de contenu du bureau web est désormais fluide, plafonnée à
+  // 1200px, plus la colonne fixe de 480px qui imposait l'inverse ; cf.
+  // RÈGLE "MODE BUREAU WEB", app/useTablette.ts). iPhone : inchangé.
+  const grilleTablette = estTablette || estBureauWeb;
   // RÈGLE À NE JAMAIS CASSER — height FIXE POUR "Modifier la catégorie",
   // MÊME CAUSE/CORRECTIF QUE "Ton bilan" (app/(tabs)/analytics.tsx,
   // HAUTEUR_MODALE_TON_BILAN) : voir RÈGLE au site d'appel plus bas.
@@ -1947,7 +1959,7 @@ export default function Dashboard() {
         key={env.id}
         style={[
           styles.envCard,
-          estTablette && styles.envCardTablette,
+          grilleTablette && styles.envCardTablette,
           { backgroundColor: bgClair(env.couleur) },
         ]}
         activeOpacity={affichagePartage ? 1 : 0.7}
@@ -2010,25 +2022,8 @@ export default function Dashboard() {
               )
             ) : !affichagePartage && env.type === "Fixe" ? (
               <View style={styles.badgesRow}>
-                {env.payee ? (
-                  <View
-                    style={[
-                      styles.recurrenceBadge,
-                      { backgroundColor: C.accentLight },
-                    ]}
-                  >
-                    <CocheAnimee taille={12} couleur={C.texte} epaisseurTrait={2} />
-                  </View>
-                ) : (
-                  <View
-                    style={[
-                      styles.recurrenceBadge,
-                      { backgroundColor: C.iconeBoutonFond },
-                    ]}
-                  >
-                    <Ionicons name="calendar-outline" size={12} color={C.texte} />
-                  </View>
-                )}
+                {/* Badge payée/à venir retiré le 2026-11-19 : le statut est
+                    désormais porté par MontantFixe, à droite de la carte. */}
                 {env.repeteChaqueMois && (
                   <View
                     style={[
@@ -2077,21 +2072,33 @@ export default function Dashboard() {
               )
             )}
           </View>
-          <Text style={[styles.envMontant, { color: env.couleur }]}>
-            {/* P082 : une Entrée est un montant simple (reçu, ou prévu si
-                pas encore reçu), jamais une jauge "1920 € / 1920 €". */}
-            {env.type === "Entrée"
-              ? env.depense !== 0
-                ? `+${formaterMontant(env.depense)} €`
-                : `${formaterMontant(env.budget)} € prévus`
-              : `${formaterMontant(env.depense)} € / ${formaterMontant(env.budget)} €`}
-          </Text>
+          {/* Fixe : statut binaire payée/prévue, jamais une jauge — cf.
+              RÈGLE dans components/MontantFixe.tsx (2026-11-19). */}
+          {env.type === "Fixe" ? (
+            <MontantFixe
+              env={env}
+              couleurMontant={env.couleur}
+              couleurPayee={C.vertText}
+              couleurAttente={C.texteMuted}
+            />
+          ) : (
+            <Text style={[styles.envMontant, { color: env.couleur }]}>
+              {/* P082 : une Entrée est un montant simple (reçu, ou prévu si
+                  pas encore reçu), jamais une jauge "1920 € / 1920 €". */}
+              {env.type === "Entrée"
+                ? env.depense !== 0
+                  ? `+${formaterMontant(env.depense)} €`
+                  : `${formaterMontant(env.budget)} € prévus`
+                : `${formaterMontant(env.depense)} € / ${formaterMontant(env.budget)} €`}
+            </Text>
+          )}
         </View>
         {/* RÈGLE : masquée pour une catégorie INDIVIDUELLE (non fusionnée)
             en vue partagée (demande explicite, point 4) — reste affichée
             pour une catégorie Commune, et inchangée en vue personnelle.
-            Jamais pour une Entrée (P082). */}
-        {env.type !== "Entrée" && !(affichagePartage && !env.fusionnee) && (
+            Jamais pour une Entrée (P082) ni pour une Fixe (statut
+            binaire, cf. components/MontantFixe.tsx). */}
+        {env.type === "Variable" && !(affichagePartage && !env.fusionnee) && (
           <BarreProgression
             pourcentage={pct}
             couleur={env.couleur}
@@ -2124,142 +2131,15 @@ export default function Dashboard() {
     );
   };
 
-  return (
-    <View style={{ flex: 1, backgroundColor: C.fondPage }}>
-      <AlerteBudgetBanner />
-      <ScrollView
-        ref={scrollRef}
-        style={[styles.container, { backgroundColor: C.fondPage }]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        onScroll={gererScroll}
-        scrollEventThrottle={16}
-        refreshControl={
-          <RefreshControl
-            refreshing={rafraichissementEnCours}
-            onRefresh={gererRafraichissement}
-            tintColor={C.accent}
-          />
-        }
-      >
-        <View style={[styles.header, { backgroundColor: C.fondPage }]}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <View>
-              <View style={styles.appNameRow}>
-                <Image
-                  source={require("../../assets/images/vista-logo-mark.png")}
-                  style={styles.appLogo}
-                  contentFit="contain"
-                />
-                <Text style={[styles.appName, { color: C.texte }]}>Vista</Text>
-              </View>
-              <Text style={[styles.subtitle, { color: C.texteMuted }]}>
-                {new Date().toLocaleDateString("fr-FR", {
-                  month: "long",
-                  year: "numeric",
-                })}
-              </Text>
-            </View>
-            <SwitcherEspacePartage />
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <TouchableOpacity
-              style={[
-                styles.themeBouton,
-                { backgroundColor: C.iconeBoutonFond },
-              ]}
-              onPress={toggleTheme}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Changer de thème"
-            >
-              <Ionicons
-                name={theme === "clair" ? "moon-outline" : "sunny-outline"}
-                size={18}
-                color={C.iconeBouton}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.avatar,
-                { backgroundColor: C.hero },
-                // RÈGLE À NE JAMAIS CASSER — CORRECTIF DU 2026-09-13 (bug
-                // trouvé en test, "aucune mention de premium visible pour
-                // l'utilisateur") : `premium` SEUL ne doit JAMAIS suffire à
-                // afficher l'anneau — TESTFLIGHT_MODE le rend vrai pour
-                // TOUT compte non-admin/non-invité (cf. estComptePremium,
-                // utils/premium.ts), donc n'importe quel testeur régulier
-                // se voyait afficher un anneau doré "Premium" pendant toute
-                // la bêta. `(objStore.isAdmin || estPremium)` restreint
-                // l'anneau aux seuls cas où il a un sens : un admin, ou un
-                // compte réellement Premium (estPremium — aujourd'hui
-                // réservé au toggle "Simuler Premium", admin uniquement,
-                // cf. RÈGLE sur CLE_PREMIUM_SIMULE ; représentera un vrai
-                // abonnement RevenueCat le jour où il sera branché, sans
-                // qu'aucun consommateur n'ait besoin de changer). `premium`
-                // reste nécessaire en plus : un admin avec "Simuler compte
-                // non-premium" actif (premium=false) ne doit toujours voir
-                // aucun anneau. La COULEUR distingue ensuite deux cas :
-                // admin "par défaut" (isAdmin vrai, "Simuler Premium" PAS
-                // actif) → anneau admin lavande ; toute autre situation
-                // premium (admin avec "Simuler Premium" actif, ou vrai
-                // compte Premium non-admin) → anneau doré.
-                (objStore.isAdmin || estPremium) && premium
-                  ? objStore.isAdmin && !estPremium
-                    ? { borderWidth: 2.5, borderColor: "#7C6FAD" }
-                    : { borderWidth: 2, borderColor: "#C9A84C" }
-                  : null,
-              ]}
-              onPress={() => router.push("/profil")}
-              activeOpacity={0.7}
-            >
-              {objStore.avatarUrl ? (
-                <Image
-                  source={{ uri: objStore.avatarUrl }}
-                  style={styles.avatarImage}
-                  contentFit="cover"
-                />
-              ) : (
-                <Text style={styles.avatarText}>
-                  {getInitiales(objStore.prenom, objStore.nom)}
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* RÈGLE À NE JAMAIS CASSER — MÊME JSX POUR "MOI" ET "PARTAGÉ",
-            SEULES LES DONNÉES INJECTÉES CHANGENT : décision du 2026-09-04 —
-            hero/jauge/"Nos conseils"/graphique/cartes catégorie sont un seul
-            et même bloc ci-dessous, piloté par enveloppesAffichees/
-            epargneMoisAffiche (calculées en tête de composant). Ne jamais
-            réintroduire deux blocs JSX séparés ici — la seule branche encore
-            nécessaire est l'attente du chargement des données du
-            partenaire.
-
-            RÈGLE : `|| !donneesPartenaire` ajouté le 2026-09-12 (bug de
-            flash corrigé) — chargementPartenaire est posé à `true` DANS
-            l'effet de EspacePartageContext.tsx qui réagit au changement de
-            vueActive, donc un cran APRÈS le rendu qui suit immédiatement le
-            passage à "partage" (React ne commite l'effet qu'après ce
-            premier rendu). Sur ce rendu-là, chargementPartenaire vaut encore
-            sa valeur précédente (false) alors que enveloppesAffichees
-            bascule déjà sur categoriesFusionnees — qui retombe sur [] tant
-            que donneesPartenaire n'a jamais été chargé cette session (cf.
-            RÈGLE sur categoriesFusionnees, EspacePartageContext.tsx),
-            produisant un instant de chiffres calculés sur un budget vide
-            plutôt que la vraie attente. `!donneesPartenaire` couvre
-            exactement cette fenêtre sans attendre le prochain rendu. */}
-        {affichagePartage && (chargementPartenaire || !donneesPartenaire) ? (
-          <View style={styles.chargementPartageBox}>
-            <ActivityIndicator color={C.accent} />
-            <Text
-              style={[styles.chargementPartageTexte, { color: C.texteMuted }]}
-            >
-              Chargement des données partagées…
-            </Text>
-          </View>
-        ) : (
+  // RÈGLE À NE JAMAIS CASSER — BLOCS D'APERÇU RÉORGANISÉS EN BUREAU WEB
+  // (2026-11-27) : hero, conseils, stats, épargne et graphique sont des
+  // fonctions de rendu (pas des constantes JSX) pour n'être évaluées QUE
+  // dans la branche "données chargées" plus bas — jamais pendant
+  // l'attente des données du partenaire. Toujours UN SEUL bloc JSX par
+  // section pour "Moi" et "Partagé" (cf. RÈGLE "MÊME JSX"). Mobile :
+  // appelées dans l'ordre d'origine, aucune vue ajoutée. Bureau web :
+  // 2 colonnes (gauche hero/stats/épargne, droite conseils/graphique).
+  const rendreBlocHero = () => (
         <>
         <CibleTutoriel
           id="reste-estime"
@@ -2570,7 +2450,10 @@ export default function Dashboard() {
           </View>
         </View>
         </CibleTutoriel>
-
+        </>
+  );
+  const rendreBlocConseils = () => (
+        <>
         {/* RÈGLE À NE JAMAIS CASSER — CARTE "VOS INSIGHTS ARRIVENT BIENTÔT"
             (demande du 2026-09-13) : remplace ENTIÈREMENT l'affichage normal
             de "Nos conseils" (y compris le conseil de démarrage progressif
@@ -2643,7 +2526,10 @@ export default function Dashboard() {
             </View>
           )
         )}
-
+        </>
+  );
+  const rendreBlocStats = () => (
+        <>
         <View style={styles.statsRow}>
           <CibleTutoriel
             id="budget"
@@ -2785,7 +2671,10 @@ export default function Dashboard() {
           </View>
           </CibleTutoriel>
         </View>
-
+        </>
+  );
+  const rendreBlocEpargne = () => (
+        <>
         <CibleTutoriel
           id="objectif"
           onMesure={mesurerCibleTutoriel}
@@ -2831,6 +2720,325 @@ export default function Dashboard() {
           </Text>
         </TouchableOpacity>
         </CibleTutoriel>
+        </>
+  );
+  const rendreBlocGraphique = () => (
+        <>
+        <View
+          style={[
+            styles.graphCard,
+            estBureauWeb && styles.graphCardBureau,
+            { backgroundColor: C.carte, borderColor: C.carteBorder },
+          ]}
+        >
+          <Text style={[styles.cardTitre, { color: C.texte }]}>
+            Vue d'ensemble des dépenses
+          </Text>
+          <Text style={[styles.graphSousTitre, { color: C.texteMuted }]}>
+            L'épargne n'est pas comptée ici, c'est de l'argent mis de côté
+          </Text>
+          <View
+            style={[
+              styles.graphContent,
+              estBureauWeb && styles.graphContentBureau,
+            ]}
+          >
+            <DonutChart
+              couleurs={C}
+              taille={estBureauWeb ? 200 : 140}
+              data={enveloppesActivesSansEntree.map((e) => ({
+                couleur: e.couleur,
+                valeur: e.depense,
+              }))}
+            />
+            <View
+              style={[
+                styles.graphLegende,
+                estBureauWeb && styles.graphLegendeBureau,
+              ]}
+            >
+              {enveloppesActivesSansEntree
+                .filter((e) => e.depense > 0)
+                .map((e) => (
+                  <View key={e.id} style={styles.legendeItem}>
+                    <View
+                      style={[
+                        styles.legendeDot,
+                        { backgroundColor: e.couleur },
+                      ]}
+                    />
+                    <Text
+                      style={[styles.legendeNom, { color: C.texte }]}
+                      numberOfLines={1}
+                    >
+                      {e.nom}
+                    </Text>
+                    <Text style={[styles.legendePct, { color: C.texteMuted }]}>
+                      {totalDepenseEnveloppes > 0
+                        ? Math.round((e.depense / totalDepenseEnveloppes) * 100)
+                        : 0}
+                      %
+                    </Text>
+                  </View>
+                ))}
+            </View>
+          </View>
+        </View>
+        </>
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.fondPage }}>
+      <AlerteBudgetBanner />
+      <ScrollView
+        ref={scrollRef}
+        style={[
+          styles.container,
+          estBureauWeb && styles.containerBureau,
+          { backgroundColor: C.fondPage },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        onScroll={gererScroll}
+        scrollEventThrottle={16}
+        refreshControl={
+          <RefreshControl
+            refreshing={rafraichissementEnCours}
+            onRefresh={gererRafraichissement}
+            tintColor={C.accent}
+          />
+        }
+      >
+        <ConteneurLargeurBureau actif={estBureauWeb}>
+        <View
+          style={[
+            styles.header,
+            estBureauWeb && styles.headerBureau,
+            { backgroundColor: C.fondPage },
+          ]}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            {/* Bureau web : logo + mois masqués, la sidebar affiche déjà
+                "Vista" (cf. components/SidebarWeb.tsx). */}
+            {!estBureauWeb && (
+            <View>
+              <View style={styles.appNameRow}>
+                <Image
+                  source={require("../../assets/images/vista-logo-mark.png")}
+                  style={styles.appLogo}
+                  contentFit="contain"
+                />
+                <Text style={[styles.appName, { color: C.texte }]}>Vista</Text>
+              </View>
+              <Text style={[styles.subtitle, { color: C.texteMuted }]}>
+                {new Date().toLocaleDateString("fr-FR", {
+                  month: "long",
+                  year: "numeric",
+                })}
+              </Text>
+            </View>
+            )}
+            <SwitcherEspacePartage />
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            {/* RÈGLE À NE JAMAIS CASSER — BUREAU WEB UNIQUEMENT (2026-11-27) :
+                remplace le bouton "+" flottant (masqué en bureau web, cf.
+                plus bas). MÊME menu à 2 choix, MÊMES handlers
+                (ouvrirAjoutDepenseDepuisFab/ouvrirAjoutEntreeDepuisFab, garde
+                invité incluse), MÊME state fabMenuOuvert — jamais un
+                troisième chemin d'ajout. Porte la cible tutoriel "fab" à la
+                place du bouton flottant (une étape dont la cible n'est pas
+                montée serait sautée, cf. TutorielOverlay.tsx). */}
+            {estBureauWeb && (
+              <View style={styles.ajoutBureauAncre}>
+                <CibleTutoriel
+                  id="fab"
+                  onMesure={mesurerCibleTutoriel}
+                  cleFocus={cleFocusTutoriel}
+                >
+                  <TouchableOpacity
+                    style={[
+                      styles.btnAjoutEnveloppe,
+                      { backgroundColor: C.purpleLight },
+                    ]}
+                    onPress={() => setFabMenuOuvert((v) => !v)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ajouter une transaction"
+                    accessibilityState={{ expanded: fabMenuOuvert }}
+                  >
+                    <Text style={[styles.btnAjoutTexte, { color: C.purple }]}>
+                      + Ajouter une transaction
+                    </Text>
+                  </TouchableOpacity>
+                </CibleTutoriel>
+                {fabMenuOuvert && (
+                  <View
+                    style={[
+                      styles.menuAjoutBureau,
+                      { backgroundColor: C.carte, borderColor: C.carteBorder },
+                    ]}
+                  >
+                    <TouchableOpacity
+                      style={styles.menuAjoutBureauItem}
+                      activeOpacity={0.7}
+                      onPress={ouvrirAjoutDepenseDepuisFab}
+                      accessibilityRole="button"
+                      accessibilityLabel="Ajouter une dépense"
+                    >
+                      <View
+                        style={[
+                          styles.menuAjoutBureauPastille,
+                          { backgroundColor: C.peachLight },
+                        ]}
+                      >
+                        <Ionicons name="remove" size={14} color={C.peachText} />
+                      </View>
+                      <Text style={[styles.menuAjoutBureauTexte, { color: C.texte }]}>
+                        Dépense
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.menuAjoutBureauItem}
+                      activeOpacity={0.7}
+                      onPress={ouvrirAjoutEntreeDepuisFab}
+                      accessibilityRole="button"
+                      accessibilityLabel="Ajouter une entrée d'argent"
+                    >
+                      <View
+                        style={[
+                          styles.menuAjoutBureauPastille,
+                          { backgroundColor: C.accentLight },
+                        ]}
+                      >
+                        <Ionicons name="add" size={14} color={C.accentText} />
+                      </View>
+                      <Text style={[styles.menuAjoutBureauTexte, { color: C.texte }]}>
+                        Entrée d&apos;argent
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            )}
+            <TouchableOpacity
+              style={[
+                styles.themeBouton,
+                { backgroundColor: C.iconeBoutonFond },
+              ]}
+              onPress={toggleTheme}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Changer de thème"
+            >
+              <Ionicons
+                name={theme === "clair" ? "moon-outline" : "sunny-outline"}
+                size={18}
+                color={C.iconeBouton}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.avatar,
+                { backgroundColor: C.hero },
+                // RÈGLE À NE JAMAIS CASSER — CORRECTIF DU 2026-09-13 (bug
+                // trouvé en test, "aucune mention de premium visible pour
+                // l'utilisateur") : `premium` SEUL ne doit JAMAIS suffire à
+                // afficher l'anneau — TESTFLIGHT_MODE le rend vrai pour
+                // TOUT compte non-admin/non-invité (cf. estComptePremium,
+                // utils/premium.ts), donc n'importe quel testeur régulier
+                // se voyait afficher un anneau doré "Premium" pendant toute
+                // la bêta. `(objStore.isAdmin || estPremium)` restreint
+                // l'anneau aux seuls cas où il a un sens : un admin, ou un
+                // compte réellement Premium (estPremium — aujourd'hui
+                // réservé au toggle "Simuler Premium", admin uniquement,
+                // cf. RÈGLE sur CLE_PREMIUM_SIMULE ; représentera un vrai
+                // abonnement RevenueCat le jour où il sera branché, sans
+                // qu'aucun consommateur n'ait besoin de changer). `premium`
+                // reste nécessaire en plus : un admin avec "Simuler compte
+                // non-premium" actif (premium=false) ne doit toujours voir
+                // aucun anneau. La COULEUR distingue ensuite deux cas :
+                // admin "par défaut" (isAdmin vrai, "Simuler Premium" PAS
+                // actif) → anneau admin lavande ; toute autre situation
+                // premium (admin avec "Simuler Premium" actif, ou vrai
+                // compte Premium non-admin) → anneau doré.
+                (objStore.isAdmin || estPremium) && premium
+                  ? objStore.isAdmin && !estPremium
+                    ? { borderWidth: 2.5, borderColor: "#7C6FAD" }
+                    : { borderWidth: 2, borderColor: "#C9A84C" }
+                  : null,
+              ]}
+              onPress={() => router.push("/profil")}
+              activeOpacity={0.7}
+            >
+              {objStore.avatarUrl ? (
+                <Image
+                  source={{ uri: objStore.avatarUrl }}
+                  style={styles.avatarImage}
+                  contentFit="cover"
+                />
+              ) : (
+                <Text style={styles.avatarText}>
+                  {getInitiales(objStore.prenom, objStore.nom)}
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* RÈGLE À NE JAMAIS CASSER — MÊME JSX POUR "MOI" ET "PARTAGÉ",
+            SEULES LES DONNÉES INJECTÉES CHANGENT : décision du 2026-09-04 —
+            hero/jauge/"Nos conseils"/graphique/cartes catégorie sont un seul
+            et même bloc ci-dessous, piloté par enveloppesAffichees/
+            epargneMoisAffiche (calculées en tête de composant). Ne jamais
+            réintroduire deux blocs JSX séparés ici — la seule branche encore
+            nécessaire est l'attente du chargement des données du
+            partenaire.
+
+            RÈGLE : `|| !donneesPartenaire` ajouté le 2026-09-12 (bug de
+            flash corrigé) — chargementPartenaire est posé à `true` DANS
+            l'effet de EspacePartageContext.tsx qui réagit au changement de
+            vueActive, donc un cran APRÈS le rendu qui suit immédiatement le
+            passage à "partage" (React ne commite l'effet qu'après ce
+            premier rendu). Sur ce rendu-là, chargementPartenaire vaut encore
+            sa valeur précédente (false) alors que enveloppesAffichees
+            bascule déjà sur categoriesFusionnees — qui retombe sur [] tant
+            que donneesPartenaire n'a jamais été chargé cette session (cf.
+            RÈGLE sur categoriesFusionnees, EspacePartageContext.tsx),
+            produisant un instant de chiffres calculés sur un budget vide
+            plutôt que la vraie attente. `!donneesPartenaire` couvre
+            exactement cette fenêtre sans attendre le prochain rendu. */}
+        {affichagePartage && (chargementPartenaire || !donneesPartenaire) ? (
+          <View style={styles.chargementPartageBox}>
+            <ActivityIndicator color={C.accent} />
+            <Text
+              style={[styles.chargementPartageTexte, { color: C.texteMuted }]}
+            >
+              Chargement des données partagées…
+            </Text>
+          </View>
+        ) : (
+        <>
+        {estBureauWeb ? (
+          <View style={styles.bureauDeuxColonnes}>
+            <View style={styles.bureauColonneGauche}>
+              {rendreBlocHero()}
+              {rendreBlocStats()}
+              {rendreBlocEpargne()}
+            </View>
+            <View style={styles.bureauColonneDroite}>
+              {rendreBlocConseils()}
+              {rendreBlocGraphique()}
+            </View>
+          </View>
+        ) : (
+          <>
+            {rendreBlocHero()}
+            {rendreBlocConseils()}
+            {rendreBlocStats()}
+            {rendreBlocEpargne()}
+          </>
+        )}
 
         {depensesNonCategorisees > 0 && (
           <TouchableOpacity
@@ -2946,7 +3154,7 @@ export default function Dashboard() {
                 }
                 ouvertParDefaut={true}
               >
-                <View style={estTablette ? styles.grilleTablette : undefined}>
+                <View style={grilleTablette ? styles.grilleTablette : undefined}>
                   {enveloppesTrieesEntrees.map(renderCarteEnveloppe)}
                 </View>
               </SectionCollapsable>
@@ -2965,7 +3173,7 @@ export default function Dashboard() {
                   }
                   ouvertParDefaut={true}
                 >
-                  <View style={estTablette ? styles.grilleTablette : undefined}>
+                  <View style={grilleTablette ? styles.grilleTablette : undefined}>
                     {enveloppesTrieesDepenses.map(renderCarteEnveloppe)}
                   </View>
                 </SectionCollapsable>
@@ -2987,60 +3195,19 @@ export default function Dashboard() {
           />
         )}
 
-        <View
-          style={[
-            styles.graphCard,
-            { backgroundColor: C.carte, borderColor: C.carteBorder },
-          ]}
-        >
-          <Text style={[styles.cardTitre, { color: C.texte }]}>
-            Vue d'ensemble des dépenses
-          </Text>
-          <Text style={[styles.graphSousTitre, { color: C.texteMuted }]}>
-            L'épargne n'est pas comptée ici, c'est de l'argent mis de côté
-          </Text>
-          <View style={styles.graphContent}>
-            <DonutChart
-              couleurs={C}
-              data={enveloppesActivesSansEntree.map((e) => ({
-                couleur: e.couleur,
-                valeur: e.depense,
-              }))}
-            />
-            <View style={styles.graphLegende}>
-              {enveloppesActivesSansEntree
-                .filter((e) => e.depense > 0)
-                .map((e) => (
-                  <View key={e.id} style={styles.legendeItem}>
-                    <View
-                      style={[
-                        styles.legendeDot,
-                        { backgroundColor: e.couleur },
-                      ]}
-                    />
-                    <Text
-                      style={[styles.legendeNom, { color: C.texte }]}
-                      numberOfLines={1}
-                    >
-                      {e.nom}
-                    </Text>
-                    <Text style={[styles.legendePct, { color: C.texteMuted }]}>
-                      {totalDepenseEnveloppes > 0
-                        ? Math.round((e.depense / totalDepenseEnveloppes) * 100)
-                        : 0}
-                      %
-                    </Text>
-                  </View>
-                ))}
-            </View>
-          </View>
-        </View>
+        {!estBureauWeb && rendreBlocGraphique()}
         </>
         )}
 
-        <View style={{ height: 90 }} />
+        {/* Dégage le bouton "+" flottant — absent en bureau web. */}
+        <View style={{ height: estBureauWeb ? 32 : 90 }} />
+        </ConteneurLargeurBureau>
       </ScrollView>
 
+      {/* Bouton "+" flottant : mobile/iPad/web étroit uniquement — en bureau
+          web, remplacé par "Ajouter une transaction" dans le header (cf.
+          RÈGLE au site d'appel). */}
+      {!estBureauWeb && (
       <View style={styles.fabContainer} pointerEvents="box-none">
         {fabMenuOuvert && (
           <View style={styles.fabMenu}>
@@ -3094,6 +3261,7 @@ export default function Dashboard() {
         </TouchableOpacity>
         </CibleTutoriel>
       </View>
+      )}
 
       <TutorielOverlay
         actif={!tutorielApercuVu}
@@ -5018,6 +5186,8 @@ export default function Dashboard() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 20 },
+  // Bureau web uniquement (cf. components/ConteneurLargeurBureau.tsx).
+  containerBureau: { paddingHorizontal: 32 },
   indicateurNonCategorise: {
     flexDirection: "row",
     alignItems: "center",
@@ -5070,6 +5240,40 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     marginTop: 5,
   },
+  // Bureau web uniquement : pas de barre de statut à dégager (marginTop 60
+  // mobile), header au-dessus du contenu pour que le menu d'ajout déroulant
+  // passe par-dessus la carte hero.
+  headerBureau: { marginTop: 24, zIndex: 10 },
+  ajoutBureauAncre: { position: "relative" },
+  menuAjoutBureau: {
+    position: "absolute",
+    top: 40,
+    right: 0,
+    minWidth: 200,
+    borderRadius: 14,
+    borderWidth: 0.5,
+    padding: 6,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+  },
+  menuAjoutBureauItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  menuAjoutBureauPastille: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  menuAjoutBureauTexte: { fontSize: 14, fontWeight: "600" },
   appNameRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -5425,6 +5629,20 @@ const styles = StyleSheet.create({
   },
   graphSousTitre: { fontSize: 12, marginBottom: 18 },
   graphContent: { flexDirection: "row", alignItems: "center" },
+  // Bureau web uniquement : colonne de droite étroite → donut au-dessus de
+  // la légende plutôt qu'à côté.
+  graphCardBureau: { marginTop: 0 },
+  graphContentBureau: { flexDirection: "column", alignItems: "center" },
+  graphLegendeBureau: { alignSelf: "stretch", paddingLeft: 0, marginTop: 18 },
+  // Bureau web uniquement (cf. RÈGLE "BLOCS D'APERÇU RÉORGANISÉS").
+  bureauDeuxColonnes: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 24,
+    marginBottom: 8,
+  },
+  bureauColonneGauche: { flex: 2, minWidth: 0 },
+  bureauColonneDroite: { flex: 1, minWidth: 280 },
   graphLegende: { flex: 1, paddingLeft: 16, gap: 11 },
   legendeItem: { flexDirection: "row", alignItems: "center", gap: 7 },
   legendeDot: { width: 10, height: 10, borderRadius: 5 },
