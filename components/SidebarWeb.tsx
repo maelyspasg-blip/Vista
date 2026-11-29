@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { usePathname, useRouter } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../app/Texte";
@@ -33,7 +34,17 @@ export function SidebarWeb() {
       ]}
       accessibilityRole="menu"
     >
-      <Text style={[styles.marque, { color: C.texte }]}>Vista</Text>
+      {/* Logo + nom (2026-11-28) : même logo que l'en-tête d'Aperçu
+          (assets/images/vista-logo-mark.png). */}
+      <View style={styles.marqueBloc}>
+        <Image
+          source={require("../assets/images/vista-logo-mark.png")}
+          style={styles.logo}
+          contentFit="contain"
+          accessibilityLabel="Logo Vista"
+        />
+        <Text style={[styles.marque, { color: C.texte }]}>Vista</Text>
+      </View>
       {ONGLETS.map((onglet) => {
         const actif = chemin === onglet.chemin;
         const couleur = actif ? C.tabActif : C.tabInactif;
@@ -72,12 +83,20 @@ const styles = StyleSheet.create({
     paddingTop: 28,
     gap: 4,
   },
-  marque: {
-    fontSize: 22,
-    fontWeight: "800",
-    paddingHorizontal: 12,
+  // Bloc marque (révision du 2026-11-28) : toute la largeur de la sidebar
+  // (marges latérales de la sidebar compensées), padding 20, logo 48.
+  marqueBloc: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginHorizontal: -12,
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    marginTop: -28,
     marginBottom: 20,
   },
+  logo: { width: 48, height: 48 },
+  marque: { fontSize: 20, fontWeight: "800" },
   item: {
     flexDirection: "row",
     alignItems: "center",

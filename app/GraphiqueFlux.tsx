@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Animated, Dimensions, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { COULEUR_AUTRE } from "../utils/regroupementCategories";
 import Svg, { Path, Rect } from "react-native-svg";
 import { dureeAnimation } from "./AccessibiliteContext";
 import { formaterMontant } from "../utils/montant";
@@ -214,6 +215,25 @@ type Props = {
   onTapNoeud?: (colonneIndex: number, id: string) => void;
   variationParNoeud?: Record<string, number | null>;
   modeAffichage?: "euro" | "pct";
+  // Bureau web uniquement (2026-11-28, demande explicite de Maëlys) :
+  // plancher SUPPLÉMENTAIRE en px, cumulé avec la RÈGLE HAUTEUR MINIMALE
+  // (jamais à sa place) — hauteurMinDisponible = max(0.45 × fenêtre, ce
+  // plancher). Le graphique ne descend donc JAMAIS sous 45 % de la fenêtre
+  // ; HAUTEUR_GRAPHIQUE_RATIO_MIN reste inchangé. Absent (mobile) =
+  // comportement strictement identique.
+  hauteurMinSupplementaire?: number;
+  // Bureau web uniquement (2026-11-28) : espacement entre bandes et hauteur
+  // minimale d'un nœud plus généreux, pour que les libellés ne se masquent
+  // plus. JAMAIS en dessous de ESPACEMENT_MIN / HAUTEUR_MIN_NOEUD (valeurs
+  // validées sur device, RÈGLE CLAUDE.md) — une valeur plus petite est
+  // ignorée (Math.max). Absents (mobile) = constantes, inchangé.
+  espacementNoeuds?: number;
+  hauteurMinNoeud?: number;
+  // Bureau web (2026-11-29) : filtre de catégorie partagé par les
+  // graphiques de Statistiques — sélectionne le nœud de même libellé
+  // (colonne Catégories en priorité), exactement comme un tap sur ce nœud
+  // (mêmes opacités). null = aucun filtre. Affichage uniquement.
+  libelleFiltre?: string | null;
 };
 
 const NOEUD_AUTRES_ID = "__autres__";
@@ -457,17 +477,22 @@ function positionnerColonne(
   noeuds: NoeudFlux[],
   hauteurDisponible: number,
   totalReference: number,
+  // Défauts = constantes historiques (mobile strictement inchangé) ; seul
+  // le bureau web passe des valeurs plus grandes (cf. props
+  // espacementNoeuds/hauteurMinNoeud). Jamais en dessous des constantes.
+  espacement: number = ESPACEMENT_MIN,
+  hauteurMinNoeud: number = HAUTEUR_MIN_NOEUD,
 ): NoeudPositionne[] {
   const n = noeuds.length;
   if (n === 0) return [];
-  const disponibleNet = hauteurDisponible - PADDING_V * 2 - (n - 1) * ESPACEMENT_MIN;
+  const disponibleNet = hauteurDisponible - PADDING_V * 2 - (n - 1) * espacement;
   const brutes = noeuds.map((v) =>
     totalReference > 0 ? (v.montant / totalReference) * disponibleNet : 0,
   );
 
-  const enDessousPlancher = brutes.map((h) => h < HAUTEUR_MIN_NOEUD);
+  const enDessousPlancher = brutes.map((h) => h < hauteurMinNoeud);
   const deficitTotal = brutes.reduce(
-    (acc, h, i) => acc + (enDessousPlancher[i] ? HAUTEUR_MIN_NOEUD - h : 0),
+    (acc, h, i) => acc + (enDessousPlancher[i] ? hauteurMinNoeud - h : 0),
     0,
   );
   const totalAuDessus = brutes.reduce(
@@ -480,11 +505,11 @@ function positionnerColonne(
   // du graphique (hauteurDisponible), même dans un cas extrême (une seule
   // catégorie dominante dans une colonne à très peu de nœuds).
   const hauteurs = brutes
-    .map((h, i) => (enDessousPlancher[i] ? HAUTEUR_MIN_NOEUD : h * facteurReduction))
+    .map((h, i) => (enDessousPlancher[i] ? hauteurMinNoeud : h * facteurReduction))
     .map((h) => Math.min(h, hauteurDisponible * 0.8));
 
   const offsets = hauteurs.reduce<number[]>((acc, h, i) => {
-    acc.push(i === 0 ? PADDING_V : acc[i - 1] + hauteurs[i - 1] + ESPACEMENT_MIN);
+    acc.push(i === 0 ? PADDING_V : acc[i - 1] + hauteurs[i - 1] + espacement);
     return acc;
   }, []);
   return noeuds.map((noeud, i) => ({ noeud, y: offsets[i], h: hauteurs[i] }));
@@ -698,9 +723,38 @@ export function GraphiqueFlux({
   onTapNoeud,
   variationParNoeud,
   modeAffichage = "euro",
+  hauteurMinSupplementaire,
+  espacementNoeuds,
+  hauteurMinNoeud,
+  libelleFiltre = null,
 }: Props) {
+  const espacement = Math.max(ESPACEMENT_MIN, espacementNoeuds ?? ESPACEMENT_MIN);
+  const hauteurMinNoeudEffective = Math.max(
+    HAUTEUR_MIN_NOEUD,
+    hauteurMinNoeud ?? HAUTEUR_MIN_NOEUD,
+  );
   const [largeur, setLargeur] = useState(320);
   const [selection, setSelection] = useState<{ colonne: number; id: string } | null>(null);
+  // Filtre externe → sélection (ajustement d'état pendant le rendu, pattern
+  // React documenté, jamais un effet) : seulement quand le filtre CHANGE.
+  const [dernierFiltre, setDernierFiltre] = useState<string | null>(libelleFiltre);
+  if (libelleFiltre !== dernierFiltre) {
+    setDernierFiltre(libelleFiltre);
+    const cle = libelleFiltre?.trim().toLowerCase();
+    let trouve: { colonne: number; id: string } | null = null;
+    if (cle) {
+      for (const colonne of [1, 0, 2]) {
+        const n = colonnes[colonne]?.noeuds.find(
+          (x) => x.label.trim().toLowerCase() === cle,
+        );
+        if (n) {
+          trouve = { colonne, id: n.id };
+          break;
+        }
+      }
+    }
+    setSelection(trouve);
+  }
   const cleAnimation = colonnes.map((c) => c.titre).join("|");
   // RÈGLE À NE JAMAIS CASSER : transition douce quand les données changent
   // (période...) — toujours placée AVANT le "return null" ci-dessous pour
@@ -731,9 +785,11 @@ export function GraphiqueFlux({
   // en colonne 2 alors que TOUTES ses sous-catégories sont reléguées dans
   // "Autre" en colonne 3 (ou l'inverse), une incohérence que l'utilisateur
   // ne peut pas comprendre.
+  // Nœud "Autre" : gris dédié #A0A8B0 (COULEUR_AUTRE, révision du
+  // 2026-11-29), le même que l'"Autre" des autres graphiques.
   const groupeDerniereColonne = regrouperEtTrier(
     colonnes[nbColonnes - 1]?.noeuds ?? [],
-    C.texteMuted,
+    COULEUR_AUTRE,
   );
   const idsGroupesReplies = new Set(
     groupeDerniereColonne.detailAutres.map((n) => n.groupeId ?? n.id),
@@ -743,7 +799,7 @@ export function GraphiqueFlux({
     if (i === 1 && nbColonnes >= 3) {
       return retirerGroupesReplies(c.noeuds, idsGroupesReplies);
     }
-    return regrouperEtTrier(c.noeuds, C.texteMuted);
+    return regrouperEtTrier(c.noeuds, COULEUR_AUTRE);
   });
   const visiblesParColonne = groupesParColonne.map((g) => g.noeuds);
   const detailAutresParColonne = groupesParColonne.map((g) => g.detailAutres);
@@ -756,8 +812,12 @@ export function GraphiqueFlux({
   // GRAND des deux entre cette hauteur naturelle et hauteurMinDisponible
   // (45% de l'écran) — jamais un plafond qui l'écraserait en dessous.
   const nMax = Math.max(...visiblesParColonne.map((v) => v.length), 1);
-  const hauteurNaturelle = PADDING_V * 2 + nMax * (HAUTEUR_MIN_NOEUD + ESPACEMENT_MIN);
-  const hauteurMinDisponible = Dimensions.get("window").height * HAUTEUR_GRAPHIQUE_RATIO_MIN;
+  const hauteurNaturelle =
+    PADDING_V * 2 + nMax * (hauteurMinNoeudEffective + espacement);
+  const hauteurMinDisponible = Math.max(
+    Dimensions.get("window").height * HAUTEUR_GRAPHIQUE_RATIO_MIN,
+    hauteurMinSupplementaire ?? 0,
+  );
   const hauteurSvg = Math.max(hauteurNaturelle, hauteurMinDisponible);
 
   // RÈGLE proportionnalité stricte, TOTAL PARTAGÉ : cf. RÈGLE en tête de
@@ -770,7 +830,13 @@ export function GraphiqueFlux({
     1,
   );
   const positionsParColonneBase = visiblesParColonne.map((visibles) =>
-    positionnerColonne(visibles, hauteurSvg, totalReference),
+    positionnerColonne(
+      visibles,
+      hauteurSvg,
+      totalReference,
+      espacement,
+      hauteurMinNoeudEffective,
+    ),
   );
   // RÈGLE À NE JAMAIS CASSER — BARRE COLONNE 2 CENTRÉE SUR SON GROUPE : la
   // colonne intermédiaire ("Catégories") reliée à la dernière colonne via

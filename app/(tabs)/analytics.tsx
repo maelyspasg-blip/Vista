@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import Slider from "@react-native-community/slider";
-import { useRouter } from "expo-router";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -12,8 +12,13 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  useWindowDimensions,
   View,
+  ViewProps,
 } from "react-native";
+import { indexSegmentDonut, TRANSITION_SEGMENT_DONUT } from "../../utils/survolDonut";
+import { bornerGauche, InfobulleSombre } from "../../components/InfobulleSombre";
+import { LigneSurvolInline } from "../../components/LigneSurvolInline";
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from "react-native-svg";
 import {
   Enveloppe,
@@ -24,6 +29,24 @@ import {
 } from "../store";
 import { COULEURS, useTheme } from "../ThemeContext";
 import { calculerSeries, Serie, TypeSerie } from "../../utils/series";
+import { fusionnerNoeudsFluxParLibelle } from "../../utils/fluxDedoublonnage";
+import {
+  consommerCibleDefilement,
+  defilerVers,
+} from "../../utils/cibleDefilement";
+import { estObjectifEnCours } from "../../utils/objectifsEnCours";
+import {
+  GRAISSE_LIBELLE_GRAPHIQUE,
+  GRAISSE_VALEUR_GRAPHIQUE,
+  POLICE_GRAPHIQUE,
+} from "../../utils/policeGraphiques";
+import {
+  CLE_AUTRE,
+  COULEUR_AUTRE,
+  NB_CATEGORIES_GRAPHIQUE,
+  regrouperTopCategories,
+  sommerSeries,
+} from "../../utils/regroupementCategories";
 import {
   budgetDuMoisArchive,
   entreesBudgetDuMois,
@@ -78,6 +101,16 @@ import {
 } from "../../components/ConteneurLargeurBureau";
 import { LARGEUR_SIDEBAR_WEB } from "../../components/SidebarWeb";
 import { Text } from "../Texte";
+import { useCouleursTexteVista } from "../couleursTexteVista";
+import { TaillesExactes } from "../EchelleBureauContext";
+import { ACCENTS_KPI, BandeauKpiBureau } from "../../components/BandeauKpiBureau";
+import { BulleSurvol } from "../../components/BulleSurvol";
+import { MesureLargeur } from "../../components/MesureLargeur";
+import {
+  CelluleBureau,
+  GrilleBureau,
+  LigneBureau,
+} from "../../components/DispositionBureau";
 import { TextInput } from "../TexteInput";
 import { dureeAnimation, useAccessibilite } from "../AccessibiliteContext";
 import { useLargeurAnimee } from "../BarreProgression";
@@ -92,6 +125,7 @@ import { useTutoriel } from "../TutorielContext";
 import { TiroirStats } from "../TiroirStats";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import {
   calculerCommun,
   chargerRemboursementsMois,
@@ -161,17 +195,49 @@ const EST_BUREAU_WEB_AU_CHARGEMENT = estBureauWebPourLargeur(
 // 2×32 de marge, plafonnée à 1200), moins le gap de 24, × 3/5 (flex 3 sur 5),
 // moins 40 (padding du tiroir 2×16 + 8 de marge, comme SCREEN_W − 80 sur
 // mobile). Mobile : SCREEN_W − 80, inchangé.
-function largeurGraphiqueColonneGaucheBureau(): number {
-  const largeurFenetre = Dimensions.get("window").width;
-  const contenu = Math.min(
-    largeurFenetre - LARGEUR_SIDEBAR_WEB - 1 - 2 * 32,
+// Mise à jour du 2026-11-28 (refonte "web") : plus de panneau latéral —
+// Évolution occupe la moitié gauche de la ligne 2 (colonnes égales) ; cf.
+// MARGE_TIROIR_BUREAU/MARGE_CADRE_GRAPHIQUE pour les marges déduites.
+// Espacement entre cartes/colonnes en bureau web (densité, 2026-11-28).
+const ESPACEMENT_BUREAU = 12;
+function largeurContenuBureau(): number {
+  return Math.min(
+    Dimensions.get("window").width - LARGEUR_SIDEBAR_WEB - 1 - 2 * 32,
     LARGEUR_MAX_CONTENU_BUREAU,
   );
-  return Math.floor(((contenu - 24) * 3) / 5 - 40);
+}
+// Marges horizontales entre le bord d'une carte-tiroir et son graphique, en
+// bureau web (correctif du 2026-11-28 : les graphiques débordaient d'environ
+// 23px, rognés par l'overflow des cartes) : bordure de carte 2×1 + padding
+// du tiroir 2×12 (= 26), puis cadre du graphique en bureau web
+// (styles.chartCardBureau) padding 2×8 + bordure 2×0.5 (= 17).
+const MARGE_TIROIR_BUREAU = 26;
+const MARGE_CADRE_GRAPHIQUE = 17;
+// Repli bureau (graphiques en paires : 50 % du contenu moins le gap) —
+// la largeur réelle est mesurée au rendu (components/MesureLargeur).
+function largeurGraphiqueColonneGaucheBureau(): number {
+  const carte = (largeurContenuBureau() - ESPACEMENT_BUREAU) / 2;
+  return Math.floor(carte - MARGE_TIROIR_BUREAU - MARGE_CADRE_GRAPHIQUE);
 }
 const CHART_W = EST_BUREAU_WEB_AU_CHARGEMENT
   ? largeurGraphiqueColonneGaucheBureau()
   : SCREEN_W - 80;
+// Bureau web uniquement (2026-11-28) : hauteurs dédiées — Évolution et
+// Répartition 300, "Par catégorie" 240 (les autres gardent CHART_H). Les
+// LARGEURS des graphiques bureau sont mesurées (components/MesureLargeur),
+// CHART_W n'y sert plus que de valeur de repli.
+const CHART_H_EVOLUTION_BUREAU = 300;
+// Graphique de flux ("Ton bilan" → Vista), bureau web : plancher de 500px,
+// CUMULÉ avec la RÈGLE HAUTEUR MINIMALE de GraphiqueFlux (0.45 × fenêtre,
+// jamais remplacée) — cf. prop hauteurMinSupplementaire.
+const CHART_H_FLUX_BUREAU = 500;
+// Paire A (Évolution | Dépensé vs prévu) : zone de tracé 190 (≈ 300px de
+// carte avec axes, légende et padding) ; les 2 cartes ont la même hauteur
+// par étirement de la ligne (jamais une hauteur fixe). Les graphiques
+// seuls (filtre actif) gardent 300.
+const CHART_H_PAIRE_EVOLUTION_BUREAU = 190;
+// Bureau web : graphiques "Entrées/Dépenses par catégorie" (2026-11-28).
+const CHART_H_CATEGORIE_BUREAU = 240;
 // Bureau web : 220 (graphiques plus larges, sinon très aplatis). Mobile :
 // 160, inchangé.
 const CHART_H = EST_BUREAU_WEB_AU_CHARGEMENT ? 220 : 160;
@@ -372,7 +438,12 @@ function GraphiqueLignes({
   couleurs: C,
   hauteurGraphique,
   largeur,
+  libellesSurvol,
 }: {
+  // Bureau web (2026-11-29) : présents = survol actif — ligne verticale
+  // au curseur + infobulle du mois le plus proche (réel / prévu / écart).
+  // Un libellé complet par point ("Novembre 2026"). Absent : aucun survol.
+  libellesSurvol?: string[];
   donneesReelles: number[];
   donneesPrevisionnelles: number[];
   labels: string[];
@@ -387,6 +458,11 @@ function GraphiqueLignes({
   // modale. Absent partout ailleurs (CHART_W par défaut).
   largeur?: number;
 }) {
+  const [survol, setSurvol] = useState<{
+    xLocal: number;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
   const chartH = hauteurGraphique ?? CHART_H;
   const chartW = largeur ?? CHART_W;
   const hauteurSvg = chartH + 24 + PADDING_HAUT;
@@ -430,8 +506,59 @@ function GraphiqueLignes({
     ),
   }));
 
-  return (
+  const survolActif = !!libellesSurvol && libellesSurvol.length === n && n > 0;
+  const xMin = PADDING_LEFT;
+  const xMax = chartW - PADDING_X;
+  const indexSurvol =
+    survol && survolActif
+      ? Math.max(
+          0,
+          Math.min(n - 1, Math.round((survol.xLocal - PADDING_LEFT) / (espacement || 1))),
+        )
+      : null;
+  const lignesInfobulle =
+    indexSurvol !== null && libellesSurvol
+      ? (() => {
+          const reel = donneesReelles[indexSurvol] ?? 0;
+          const prevu = donneesPrevisionnelles[indexSurvol] ?? 0;
+          const ecart = reel - prevu;
+          return [
+            libellesSurvol[indexSurvol],
+            `Réel : ${formaterMontant(reel)} €`,
+            `Prévu : ${formaterMontant(prevu)} €`,
+            `Écart : ${ecart > 0 ? "+" : ""}${formaterMontant(ecart)} € ${ecart <= 0 ? "✓" : "⚠"}`,
+          ];
+        })()
+      : null;
+  const majSurvol = (e: { nativeEvent: MouseEvent; currentTarget: unknown }) => {
+    const el = e.currentTarget as { getBoundingClientRect?: () => DOMRect } | null;
+    const rect = el?.getBoundingClientRect?.();
+    if (!rect) return;
+    const xLocal = e.nativeEvent.clientX - rect.left;
+    if (xLocal < xMin - 4 || xLocal > xMax + 4) {
+      setSurvol(null);
+      return;
+    }
+    setSurvol({
+      xLocal: Math.max(xMin, Math.min(xMax, xLocal)),
+      clientX: e.nativeEvent.clientX,
+      clientY: e.nativeEvent.clientY,
+    });
+  };
+
+  const svg = (
     <Svg width={chartW} height={hauteurSvg} style={{ overflow: "hidden" }}>
+      {survol && survolActif && (
+        <Line
+          x1={survol.xLocal}
+          y1={PADDING_HAUT}
+          x2={survol.xLocal}
+          y2={PADDING_HAUT + chartH + 5}
+          stroke={C.texteMuted}
+          strokeWidth={1}
+          strokeDasharray="3,3"
+        />
+      )}
       {ticks.map((t) => {
         const y = PADDING_HAUT + chartH - (t / max) * (chartH - 10) + 5;
         return (
@@ -445,11 +572,13 @@ function GraphiqueLignes({
               strokeWidth={1}
             />
             <SvgText
+              fontFamily={POLICE_GRAPHIQUE}
               x={PADDING_LEFT - 6}
               y={y + 3}
               fontSize={9}
               fill={C.texteMuted}
               textAnchor="end"
+              fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
             >
               {t}€
             </SvgText>
@@ -480,11 +609,12 @@ function GraphiqueLignes({
       {labelsParPoint.map(({ i, estPremier, estDernier, items }) =>
         items.map((l, j) => (
           <SvgText
+            fontFamily={POLICE_GRAPHIQUE}
             key={`dp${i}-${j}`}
             x={estDernier ? l.x + 2 : estPremier ? l.x - 2 : l.x}
             y={l.yLabel}
             fontSize={estDernier ? 11 : 9}
-            fontWeight={estDernier ? "700" : "500"}
+            fontWeight={GRAISSE_VALEUR_GRAPHIQUE}
             fill={l.couleur}
             textAnchor={estDernier ? "end" : estPremier ? "start" : "middle"}
           >
@@ -494,17 +624,45 @@ function GraphiqueLignes({
       )}
       {labels.map((lbl, i) => (
         <SvgText
+          fontFamily={POLICE_GRAPHIQUE}
           key={`l${i}`}
           x={PADDING_LEFT + i * espacement}
           y={PADDING_HAUT + chartH + 18}
           fontSize={10}
           fill={C.texteMuted}
           textAnchor="middle"
+          fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
         >
           {lbl}
         </SvgText>
       ))}
     </Svg>
+  );
+  if (!survolActif) return svg;
+  return (
+    <View
+      {...({
+        onMouseMove: majSurvol,
+        onMouseLeave: () => setSurvol(null),
+      } as unknown as ViewProps)}
+    >
+      {svg}
+      <InfobulleSombre
+        visible={lignesInfobulle !== null}
+        lignes={lignesInfobulle ?? undefined}
+        position={
+          survol && lignesInfobulle
+            ? {
+                left: bornerGauche(survol.clientX + 12, 180),
+                bottom:
+                  (typeof window !== "undefined" ? window.innerHeight : 800) -
+                  survol.clientY +
+                  12,
+              }
+            : null
+        }
+      />
+    </View>
   );
 }
 
@@ -520,19 +678,27 @@ function GraphiqueEvolutionMulti({
   labels,
   couleurs: C,
   fondCarte,
+  largeur,
+  hauteur,
 }: {
   series: SerieEvolution[];
   labels: string[];
   couleurs: typeof COULEURS.clair;
   fondCarte: string;
+  // Overrides optionnels, bureau web uniquement (2026-11-28) : absents =
+  // CHART_W/CHART_H, comportement mobile strictement inchangé.
+  largeur?: number;
+  hauteur?: number;
 }) {
+  const chartW = largeur ?? CHART_W;
+  const chartH = hauteur ?? CHART_H;
   const [selection, setSelection] = useState<number | null>(null);
   const toutes = series.flatMap((s) => s.donnees);
   const maxBrut = Math.max(...toutes, 1);
   const ticks = calculerTicksY(maxBrut);
   const max = ticks[ticks.length - 1];
   const n = labels.length;
-  const largeurUtile = CHART_W - PADDING_LEFT - PADDING_X;
+  const largeurUtile = chartW - PADDING_LEFT - PADDING_X;
   const espacement = n > 1 ? largeurUtile / (n - 1) : largeurUtile;
   const FONT_SIZE_LABEL = 9;
 
@@ -540,7 +706,7 @@ function GraphiqueEvolutionMulti({
     ...s,
     points: s.donnees.map((v, i) => ({
       x: PADDING_LEFT + i * espacement,
-      y: PADDING_HAUT + CHART_H - (v / max) * (CHART_H - 10) + 5,
+      y: PADDING_HAUT + chartH - (v / max) * (chartH - 10) + 5,
     })),
   }));
 
@@ -580,25 +746,27 @@ function GraphiqueEvolutionMulti({
   return (
     <View>
       <View style={{ position: "relative" }}>
-        <Svg width={CHART_W} height={CHART_H + 24 + PADDING_HAUT}>
+        <Svg width={chartW} height={chartH + 24 + PADDING_HAUT}>
           {ticks.map((t) => {
-            const y = PADDING_HAUT + CHART_H - (t / max) * (CHART_H - 10) + 5;
+            const y = PADDING_HAUT + chartH - (t / max) * (chartH - 10) + 5;
             return (
               <Fragment key={t}>
                 <Line
                   x1={PADDING_LEFT}
                   y1={y}
-                  x2={CHART_W - PADDING_X}
+                  x2={chartW - PADDING_X}
                   y2={y}
                   stroke={C.separateur}
                   strokeWidth={1}
                 />
                 <SvgText
+                  fontFamily={POLICE_GRAPHIQUE}
                   x={PADDING_LEFT - 6}
                   y={y + 3}
                   fontSize={9}
                   fill={C.texteMuted}
                   textAnchor="end"
+                  fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
                 >
                   {t}€
                 </SvgText>
@@ -610,7 +778,7 @@ function GraphiqueEvolutionMulti({
               x1={PADDING_LEFT + selection * espacement}
               y1={PADDING_HAUT + 5}
               x2={PADDING_LEFT + selection * espacement}
-              y2={PADDING_HAUT + CHART_H + 5}
+              y2={PADDING_HAUT + chartH + 5}
               stroke={C.separateur}
               strokeWidth={1}
               strokeDasharray="4,3"
@@ -670,10 +838,11 @@ function GraphiqueEvolutionMulti({
                     fill={fondCarte}
                   />
                   <SvgText
+                    fontFamily={POLICE_GRAPHIQUE}
                     x={x}
                     y={l.yLabel}
                     fontSize={FONT_SIZE_LABEL}
-                    fontWeight={estDernier ? "700" : "500"}
+                    fontWeight={GRAISSE_VALEUR_GRAPHIQUE}
                     fill={l.couleur}
                     textAnchor={anchor}
                   >
@@ -685,11 +854,12 @@ function GraphiqueEvolutionMulti({
           )}
           {labels.map((lbl, i) => (
             <SvgText
+              fontFamily={POLICE_GRAPHIQUE}
               key={`l${i}`}
               x={PADDING_LEFT + i * espacement}
-              y={PADDING_HAUT + CHART_H + 18}
+              y={PADDING_HAUT + chartH + 18}
               fontSize={10}
-              fontWeight={selection === i ? "700" : "400"}
+              fontWeight={selection === i ? GRAISSE_VALEUR_GRAPHIQUE : GRAISSE_LIBELLE_GRAPHIQUE}
               fill={selection === i ? C.texte : C.texteMuted}
               textAnchor="middle"
             >
@@ -700,7 +870,7 @@ function GraphiqueEvolutionMulti({
         <View
           style={[
             styles.evolutionTapZones,
-            { width: CHART_W, height: CHART_H + 24 + PADDING_HAUT },
+            { width: chartW, height: chartH + 24 + PADDING_HAUT },
           ]}
           pointerEvents="box-none"
         >
@@ -711,7 +881,7 @@ function GraphiqueEvolutionMulti({
                 styles.evolutionTapZone,
                 {
                   left: PADDING_LEFT + i * espacement - 16,
-                  height: CHART_H + 24 + PADDING_HAUT,
+                  height: chartH + 24 + PADDING_HAUT,
                 },
               ]}
               activeOpacity={1}
@@ -770,21 +940,25 @@ type SegmentBarreEmpilee = {
   donnees: number[];
 };
 
-// Couleur de texte lisible sur un fond `hex` (#RRGGBB) donné — formule YIQ
-// standard (poids perceptuels par canal), pas de dépendance au thème
-// clair/sombre de l'app : c'est la couleur de la CATÉGORIE qui détermine le
-// contraste, jamais le thème.
-function couleurTexteSurFond(hex: string): string {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-  return yiq >= 128 ? "#2D3A4A" : "#FFFFFF";
+// Révision du 2026-11-29 (demande explicite) : libellés dans les segments
+// de barres TOUJOURS sombres, jamais blancs — plus de calcul de contraste.
+// Couleur selon le thème (#1F3D36 clair / #E8E4D8 sombre), lue dans le
+// composant via useCouleursTexteVista (app/couleursTexteVista.ts).
+// Montant entier "1 234 €" (espace normale comme séparateur de milliers).
+function formaterEurosEntiers(v: number): string {
+  return `${Math.round(v).toLocaleString("fr-FR").replace(/\s/g, " ")} €`;
 }
+// Transition d'opacité des libellés au survol (CSS, web uniquement — cast
+// car absente des types RN).
+const PROPS_TRANSITION_OPACITE_WEB = {
+  style: { transition: "opacity 0.15s ease" },
+} as object;
 
 // Hauteur minimale d'un segment pour y afficher son label en son centre —
 // en dessous, le texte déborderait du segment ou serait illisible.
-const HAUTEUR_MIN_LABEL_SEGMENT = 30;
+// Révision du 2026-11-29 : 14px suffisent au libellé 11px centré
+// (au lieu de 30) — la règle principale est désormais 6 % de la barre.
+const HAUTEUR_MIN_LABEL_SEGMENT = 14;
 
 // Barres empilées par mois, un segment par catégorie. En mode "pct", la
 // barre reste toujours à pleine hauteur (100% stacked bar chart) : chaque
@@ -800,6 +974,11 @@ function GraphiqueBarresEmpilees({
   couleurs: C,
   mode,
   onTapLegende,
+  largeur,
+  hauteur,
+  survolBureau = false,
+  categorieActive = null,
+  onSelectionCategorie,
 }: {
   series: SegmentBarreEmpilee[];
   labels: string[];
@@ -808,13 +987,29 @@ function GraphiqueBarresEmpilees({
   // Tap sur une entrée de légende (pastille + nom) — optionnel, l'appelant
   // garde le contrôle de ce qui se passe (ex: ouvrir un détail par mois).
   onTapLegende?: (cle: string) => void;
+  // Override optionnel, bureau web uniquement (2026-11-28) : absent =
+  // CHART_W, comportement mobile strictement inchangé.
+  largeur?: number;
+  hauteur?: number;
+  // RÈGLE (2026-11-29, demande explicite) : bureau web uniquement — total
+  // au-dessus de chaque barre ; au survol de la COLONNE entière, le total
+  // s'efface et le montant de chaque segment apparaît en son centre
+  // (masqué sous 6 % de la barre), transition d'opacité 0.15s. Absent
+  // (mobile) : aucun libellé, comme avant.
+  survolBureau?: boolean;
+  // Bureau web (2026-11-29) : filtre de catégorie partagé entre graphiques
+  // (libellé, casse ignorée). Les autres segments passent à 0.25 ; le
+  // segment choisi reçoit un contour blanc. Clic sur un segment →
+  // onSelectionCategorie(libellé). Absents : comportement inchangé.
+  categorieActive?: string | null;
+  onSelectionCategorie?: (libelle: string) => void;
 }) {
+  const cleActive = categorieActive?.trim().toLowerCase() ?? null;
+  const [colonneSurvolee, setColonneSurvolee] = useState<number | null>(null);
+  const { texte: COULEUR_LIBELLE_SEGMENT } = useCouleursTexteVista();
+  const chartW = largeur ?? CHART_W;
+  const chartH = hauteur ?? CHART_H;
   const n = labels.length;
-  const largeurUtile = CHART_W - PADDING_LEFT - PADDING_X;
-  const espacement = n > 0 ? largeurUtile / n : largeurUtile;
-  const largeurBarre = Math.min(28, espacement * 0.55);
-  const hauteurUtile = CHART_H - 10;
-
   const totauxParMois = labels.map((_, i) =>
     series.reduce((acc, s) => acc + s.donnees[i], 0),
   );
@@ -822,28 +1017,47 @@ function GraphiqueBarresEmpilees({
   const ticks =
     mode === "pct" ? [0, 25, 50, 75, 100] : calculerTicksY(maxTotal);
   const maxAxe = mode === "pct" ? 100 : ticks[ticks.length - 1];
+  // Correctif du 2026-11-29 : marge gauche dimensionnée sur le PLUS LONG
+  // libellé de l'axe Y (ex. "3000€" en 600 tronqué à gauche avec les 34px
+  // fixes) — jamais moins que PADDING_LEFT, donc inchangé pour les petits
+  // montants. ~6px par caractère à 9px + 6px d'écart à l'axe + 4px d'air.
+  const LARGEUR_CAR_AXE = 6;
+  const plusLongLibelleY = Math.max(
+    ...ticks.map((t) => (mode === "pct" ? `${t}%` : `${t}€`).length),
+  );
+  const margeGauche = Math.max(
+    PADDING_LEFT,
+    plusLongLibelleY * LARGEUR_CAR_AXE + 10,
+  );
+  const largeurUtile = chartW - margeGauche - PADDING_X;
+  const espacement = n > 0 ? largeurUtile / n : largeurUtile;
+  const largeurBarre = Math.min(28, espacement * 0.55);
+  const hauteurUtile = chartH - 10;
 
   return (
     <View>
-      <Svg width={CHART_W} height={CHART_H + 24 + PADDING_HAUT}>
+      <View style={{ width: chartW, position: "relative" }}>
+      <Svg width={chartW} height={chartH + 24 + PADDING_HAUT}>
         {ticks.map((t) => {
-          const y = PADDING_HAUT + CHART_H - (t / maxAxe) * hauteurUtile + 5;
+          const y = PADDING_HAUT + chartH - (t / maxAxe) * hauteurUtile + 5;
           return (
             <Fragment key={t}>
               <Line
-                x1={PADDING_LEFT}
+                x1={margeGauche}
                 y1={y}
-                x2={CHART_W - PADDING_X}
+                x2={chartW - PADDING_X}
                 y2={y}
                 stroke={C.separateur}
                 strokeWidth={1}
               />
               <SvgText
-                x={PADDING_LEFT - 6}
+                fontFamily={POLICE_GRAPHIQUE}
+                x={margeGauche - 6}
                 y={y + 3}
                 fontSize={9}
                 fill={C.texteMuted}
                 textAnchor="end"
+                fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
               >
                 {mode === "pct" ? `${t}%` : `${t}€`}
               </SvgText>
@@ -854,8 +1068,8 @@ function GraphiqueBarresEmpilees({
           const total = totauxParMois[i];
           if (total <= 0) return null;
           const xBarre =
-            PADDING_LEFT + espacement * i + (espacement - largeurBarre) / 2;
-          let yCumul = PADDING_HAUT + CHART_H + 5;
+            margeGauche + espacement * i + (espacement - largeurBarre) / 2;
+          let yCumul = PADDING_HAUT + chartH + 5;
           return (
             <Fragment key={i}>
               {series.map((s) => {
@@ -866,10 +1080,11 @@ function GraphiqueBarresEmpilees({
                     ? (valeur / total) * hauteurUtile
                     : (valeur / maxAxe) * hauteurUtile;
                 yCumul -= hauteurSegment;
-                const texteSegment =
-                  mode === "pct"
-                    ? `${Math.round((valeur / total) * 100)}%`
-                    : `${Math.round(valeur)}€`;
+                // Révision du 2026-11-29 (demande explicite) : montant en €
+                // dans CHAQUE segment, tous les mois, quel que soit le mode
+                // (€ ou %) — format "1 234 €" (espace normale, sans
+                // décimale).
+                const texteSegment = formaterEurosEntiers(valeur);
                 return (
                   <Fragment key={s.cle}>
                     <Rect
@@ -879,15 +1094,39 @@ function GraphiqueBarresEmpilees({
                       height={hauteurSegment}
                       fill={s.couleur}
                       rx={2}
+                      opacity={
+                        cleActive && s.label.trim().toLowerCase() !== cleActive ? 0.25 : 1
+                      }
+                      stroke={
+                        cleActive && s.label.trim().toLowerCase() === cleActive
+                          ? "#FFFFFF"
+                          : undefined
+                      }
+                      strokeWidth={
+                        cleActive && s.label.trim().toLowerCase() === cleActive ? 1.5 : 0
+                      }
                     />
-                    {hauteurSegment >= HAUTEUR_MIN_LABEL_SEGMENT && (
+                    {/* Libellé masqué si le segment fait moins de 6 % de la
+                        hauteur de SA barre (valeur / total du mois), ou si
+                        sa hauteur ne laisse pas la place au texte 11px
+                        (HAUTEUR_MIN_LABEL_SEGMENT) — jamais de chevauchement,
+                        jamais en blanc. Centré horizontalement et
+                        verticalement (2026-11-29). */}
+                    {survolBureau &&
+                      total > 0 &&
+                      valeur / total >= 0.06 &&
+                      hauteurSegment >= HAUTEUR_MIN_LABEL_SEGMENT && (
                       <SvgText
+                        fontFamily={POLICE_GRAPHIQUE}
                         x={xBarre + largeurBarre / 2}
-                        y={yCumul + hauteurSegment / 2 + 3}
-                        fontSize={9}
-                        fontWeight="700"
-                        fill={couleurTexteSurFond(s.couleur)}
+                        y={yCumul + hauteurSegment / 2}
+                        alignmentBaseline="central"
+                        fontSize={11}
+                        fontWeight="600"
+                        fill={COULEUR_LIBELLE_SEGMENT}
                         textAnchor="middle"
+                        opacity={colonneSurvolee === i ? 1 : 0}
+                        {...PROPS_TRANSITION_OPACITE_WEB}
                       >
                         {texteSegment}
                       </SvgText>
@@ -895,22 +1134,81 @@ function GraphiqueBarresEmpilees({
                   </Fragment>
                 );
               })}
+              {survolBureau && (
+                <SvgText
+                  fontFamily={POLICE_GRAPHIQUE}
+                  x={xBarre + largeurBarre / 2}
+                  y={yCumul - 6}
+                  fontSize={13}
+                  fontWeight="700"
+                  fill={COULEUR_LIBELLE_SEGMENT}
+                  textAnchor="middle"
+                  opacity={colonneSurvolee === i ? 0 : 1}
+                  {...PROPS_TRANSITION_OPACITE_WEB}
+                >
+                  {formaterEurosEntiers(total)}
+                </SvgText>
+              )}
             </Fragment>
           );
         })}
         {labels.map((lbl, i) => (
           <SvgText
+            fontFamily={POLICE_GRAPHIQUE}
             key={`l${i}`}
-            x={PADDING_LEFT + espacement * i + espacement / 2}
-            y={PADDING_HAUT + CHART_H + 18}
+            x={margeGauche + espacement * i + espacement / 2}
+            y={PADDING_HAUT + chartH + 18}
             fontSize={10}
             fill={C.texteMuted}
             textAnchor="middle"
+            fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
           >
             {lbl}
           </SvgText>
         ))}
       </Svg>
+      {/* Zones de survol (une par colonne, toute la hauteur des barres) —
+          Views RN plutôt que l'événement SVG, peu fiable sur le web. */}
+      {survolBureau &&
+        labels.map((_, i) => (
+          <View
+            key={`survol-${i}`}
+            {...({
+              onMouseEnter: () => setColonneSurvolee(i),
+              onMouseLeave: () =>
+                setColonneSurvolee((c) => (c === i ? null : c)),
+              // Clic : segment sous le curseur (même empilement que le
+              // tracé, du bas vers le haut) → filtre de catégorie.
+              onClick: (e: { nativeEvent: { offsetY: number } }) => {
+                if (!onSelectionCategorie) return;
+                const total = totauxParMois[i];
+                if (total <= 0) return;
+                const y = e.nativeEvent.offsetY;
+                let bas = PADDING_HAUT + chartH + 5;
+                for (const serie of series) {
+                  const v = serie.donnees[i];
+                  if (v <= 0) continue;
+                  const h =
+                    mode === "pct" ? (v / total) * hauteurUtile : (v / maxAxe) * hauteurUtile;
+                  if (y <= bas && y >= bas - h) {
+                    onSelectionCategorie(serie.label);
+                    return;
+                  }
+                  bas -= h;
+                }
+              },
+              style: {
+                position: "absolute",
+                left: margeGauche + espacement * i,
+                top: 0,
+                width: espacement,
+                height: PADDING_HAUT + chartH + 5,
+                cursor: onSelectionCategorie ? "pointer" : undefined,
+              },
+            } as unknown as ViewProps)}
+          />
+        ))}
+      </View>
       <View style={styles.legendeRow}>
         {series.map((s) => {
           const contenu = (
@@ -946,10 +1244,17 @@ function GraphiqueBarresEmpilees({
 function JaugeRepartition({
   segments,
   couleurs: C,
+  categorieActive = null,
 }: {
   segments: { cle: string; label: string; couleur: string; montant: number }[];
   couleurs: typeof COULEURS.clair;
+  // Bureau web (2026-11-29) : filtre de catégorie partagé — segments et
+  // lignes de légende des autres catégories à 0.25.
+  categorieActive?: string | null;
 }) {
+  const cleActive = categorieActive?.trim().toLowerCase() ?? null;
+  const attenue = (label: string) =>
+    cleActive && label.trim().toLowerCase() !== cleActive ? { opacity: 0.25 } : null;
   const total = segments.reduce((acc, s) => acc + s.montant, 0);
   if (total <= 0) return null;
 
@@ -959,13 +1264,13 @@ function JaugeRepartition({
         {segments.map((s) => (
           <View
             key={s.cle}
-            style={{ flex: s.montant, backgroundColor: s.couleur }}
+            style={[{ flex: s.montant, backgroundColor: s.couleur }, attenue(s.label)]}
           />
         ))}
       </View>
       <View style={styles.jaugeLegende}>
         {segments.map((s) => (
-          <View key={s.cle} style={styles.jaugeLegendeItem}>
+          <View key={s.cle} style={[styles.jaugeLegendeItem, attenue(s.label)]}>
             <View style={[styles.jaugeDot, { backgroundColor: s.couleur }]} />
             <Text
               style={[styles.jaugeNom, { color: C.texte }]}
@@ -1001,7 +1306,11 @@ function GraphiqueDonutCouple({
   couleurPartenaire,
   couleurs: C,
   taille = 140,
+  survolBureau = false,
 }: {
+  // Bureau web (2026-11-29) : segment survolé épaissi, autres à 50 %,
+  // centre = nom / montant / % (utils/survolDonut.ts).
+  survolBureau?: boolean;
   moi: number;
   partenaire: number;
   commun: number;
@@ -1013,6 +1322,7 @@ function GraphiqueDonutCouple({
   // et épaisseur gardent les proportions d'origine (55 et 20 pour 140).
   taille?: number;
 }) {
+  const [segmentSurvole, setSegmentSurvole] = useState<number | null>(null);
   const total = moi + partenaire + commun;
   const rayon = (taille * 55) / 140;
   const epaisseur = (taille * 20) / 140;
@@ -1072,6 +1382,8 @@ function GraphiqueDonutCouple({
     const dashOffset = circonference * (1 - cumuls[i]);
     return { ...d, dashArray, dashOffset, key: i };
   });
+  const survole =
+    survolBureau && segmentSurvole !== null ? segments[segmentSurvole] ?? null : null;
 
   return (
     <View style={{ alignItems: "center" }}>
@@ -1082,6 +1394,22 @@ function GraphiqueDonutCouple({
           alignItems: "center",
           justifyContent: "center",
         }}
+        {...(survolBureau
+          ? ({
+              onMouseMove: (e: { nativeEvent: MouseEvent; currentTarget: unknown }) =>
+                setSegmentSurvole(
+                  indexSegmentDonut(
+                    e,
+                    taille,
+                    rayon,
+                    epaisseur,
+                    cumuls,
+                    donnees.map((d) => d.valeur / total),
+                  ),
+                ),
+              onMouseLeave: () => setSegmentSurvole(null),
+            } as unknown as ViewProps)
+          : {})}
       >
         <Svg width={taille} height={taille}>
           {segments.map((seg) => (
@@ -1091,22 +1419,46 @@ function GraphiqueDonutCouple({
               cy={centre}
               r={rayon}
               stroke={seg.couleur}
-              strokeWidth={epaisseur}
+              strokeWidth={survole && survole.key === seg.key ? epaisseur * 1.25 : epaisseur}
+              strokeOpacity={survole && survole.key !== seg.key ? 0.5 : 1}
               strokeDasharray={`${seg.dashArray} ${circonference - seg.dashArray}`}
               strokeDashoffset={seg.dashOffset}
               fill="none"
               strokeLinecap="butt"
               transform={`rotate(-90 ${centre} ${centre})`}
+              {...(survolBureau ? ({ style: TRANSITION_SEGMENT_DONUT } as object) : {})}
             />
           ))}
         </Svg>
-        <View style={{ position: "absolute", alignItems: "center" }}>
-          <Text style={{ fontSize: 19, fontWeight: "700", color: C.texte }}>
-            {formaterMontant(total)} €
-          </Text>
-          <Text style={{ fontSize: 11, color: C.texteMuted }}>
-            dépenses communes
-          </Text>
+        <View
+          pointerEvents="none"
+          style={{ position: "absolute", alignItems: "center", maxWidth: rayon * 1.5 }}
+        >
+          {survole ? (
+            <>
+              <Text
+                style={{ fontSize: 13, fontWeight: "600", color: C.texte }}
+                numberOfLines={1}
+              >
+                {survole.label}
+              </Text>
+              <Text style={{ fontSize: 20, fontWeight: "800", color: survole.couleur }}>
+                {formaterMontant(survole.valeur)} €
+              </Text>
+              <Text style={{ fontSize: 12, color: C.texteMuted }}>
+                {Math.round((survole.valeur / total) * 100)} %
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={{ fontSize: 19, fontWeight: "700", color: C.texte }}>
+                {formaterMontant(total)} €
+              </Text>
+              <Text style={{ fontSize: 11, color: C.texteMuted }}>
+                dépenses communes
+              </Text>
+            </>
+          )}
         </View>
       </View>
       {/* RÈGLE : styles dédiés (coupleLegende*), JAMAIS jaugeLegende*
@@ -1269,6 +1621,8 @@ export default function Analytics() {
   const router = useRouter();
   const estTablette = useEstTablette();
   const estBureauWeb = useEstBureauWeb();
+  const couleursTexteVista = useCouleursTexteVista();
+  const { width: largeurFenetre } = useWindowDimensions();
   const objStore = useObjectifs();
   const { estPremium, simulerNonPremium } = usePremium();
   const { isGuest } = useGuest();
@@ -1558,17 +1912,16 @@ export default function Analytics() {
   const [depenseVsPrevuEnPourcentage, setDepenseVsPrevuEnPourcentage] =
     useState(false);
   // Toggle €/% du tiroir "Par catégorie" — un état par graphique (Dépenses
-  // / Entrées d'argent), indépendants l'un de l'autre. "pct" par défaut, cf.
-  // demande explicite (barres 100% empilées par défaut).
+  // / Entrées d'argent), indépendants l'un de l'autre. RÈGLE (demande
+  // explicite du 2026-11-28, remplace l'ancien "pct" par défaut) : euros
+  // par défaut sur TOUS les graphiques à toggle €/% (cf. aussi
+  // modeAffichageFlux) — l'ordre visuel du toggle ne change pas.
   const [modeDepensesCategorie, setModeDepensesCategorie] = useState<
     "pct" | "euro"
-  >("pct");
+  >("euro");
   const [modeEntreesCategorie, setModeEntreesCategorie] = useState<
     "pct" | "euro"
-  >("pct");
-  // Cf. RÈGLE "TIROIRS OUVERTS PAR DÉFAUT" (app/TiroirStats.tsx).
-  const [categoriesInchangeesOuvert, setCategoriesInchangeesOuvert] =
-    useState(true);
+  >("euro");
   const [vue, setVue] = useState<Vue>("global");
   const [titoirOuvert, setTiroirOuvert] = useState(false);
   const [categoriesSelectionnees, setCategoriesSelectionnees] = useState<
@@ -1600,6 +1953,44 @@ export default function Analytics() {
   const [vueModalStats, setVueModalStats] = useState<
     "vista" | "sante" | "trophees" | "simulateur"
   >("vista");
+  // Bureau web (2026-11-28) : critère du score Santé dont le détail est
+  // déplié sous sa ligne (un seul à la fois, null = aucun).
+  const [critereScoreOuvert, setCritereScoreOuvert] = useState<
+    (typeof CRITERES_SCORE)[number] | null
+  >(null);
+  // Bureau web (2026-11-29) : cibles de défilement ("Ton bilan" depuis
+  // Aperçu, critères du score depuis la tuile "Mon score") et filtre de
+  // catégorie partagé entre graphiques (local, vidé au changement d'onglet).
+  const refCarteBilan = useRef<View>(null);
+  const refCriteresScore = useRef<View>(null);
+  const [categorieFiltreGraphique, setCategorieFiltreGraphique] = useState<string | null>(
+    null,
+  );
+  const basculerFiltreGraphique = (libelle: string) =>
+    setCategorieFiltreGraphique((f) =>
+      f && f.trim().toLowerCase() === libelle.trim().toLowerCase() ? null : libelle,
+    );
+  useFocusEffect(
+    useCallback(() => {
+      // Cible déposée par Aperçu (clé AsyncStorage pendingScrollTarget,
+      // lue puis effacée) : "ton-bilan-sante" → onglet Santé de Ton bilan
+      // + défilement jusqu'à la carte, après 300 ms (rendu terminé).
+      let annule = false;
+      let minuteur: ReturnType<typeof setTimeout> | null = null;
+      void consommerCibleDefilement().then((cible) => {
+        if (annule || !cible) return;
+        minuteur = setTimeout(() => {
+          if (cible === "ton-bilan-sante") setVueModalStats("sante");
+          defilerVers(refCarteBilan);
+        }, 300);
+      });
+      return () => {
+        annule = true;
+        if (minuteur) clearTimeout(minuteur);
+        setCategorieFiltreGraphique(null);
+      };
+    }, []),
+  );
   const scrollVistaRef = useRef<ScrollView>(null);
   const scrollSanteRef = useRef<ScrollView>(null);
   const scrollTropheesRef = useRef<ScrollView>(null);
@@ -1738,6 +2129,79 @@ export default function Analytics() {
     transactions: objStore.transactions,
     historiquePaiements: objStore.historiquePaiements,
   });
+  // Bureau web (2026-11-29) : ligne de détail révélée au survol de chaque
+  // critère du score (components/LigneSurvolInline.tsx) — MÊMES données et
+  // mêmes périmètres que utils/score.ts (catégories hors Entrée à budget >
+  // 0, objectifs non fermés à cible > 0, 3 derniers mois archivés pour la
+  // stabilité), jamais une formule propre à l'affichage.
+  const detailsSurvolCriteres: Record<(typeof CRITERES_SCORE)[number], string> = (() => {
+    const fmt = (v: number) => formaterMontant(Math.round(v));
+    const pertinentes = objStore.enveloppes.filter((e) => e.type !== "Entrée" && e.budget > 0);
+    const depassees = pertinentes.filter((e) => e.depense > e.budget);
+    const depassementMoyen =
+      depassees.length > 0
+        ? depassees.reduce((a, e) => a + (e.depense - e.budget), 0) / depassees.length
+        : 0;
+    const budgetTotalScore = pertinentes.reduce((a, e) => a + e.budget, 0);
+    const maintenant = new Date();
+    const cleMois = (d: Date) => d.getFullYear() * 12 + d.getMonth();
+    const moisCourant = cleMois(maintenant);
+    const parMois = new Map<number, number>();
+    objStore.transactions.forEach((t) => {
+      const d = parseDateFixeLocale(t.date);
+      if (Number.isNaN(d.getTime())) return;
+      parMois.set(cleMois(d), (parMois.get(cleMois(d)) ?? 0) + 1);
+    });
+    const nbCeMois = parMois.get(moisCourant) ?? 0;
+    const precedents = [1, 2, 3]
+      .map((k) => parMois.get(moisCourant - k))
+      .filter((v): v is number => v !== undefined);
+    const objectifsSuivis = objStore.objectifs.filter((o) => !o.ferme && o.cible > 0);
+    const avancementMoyen =
+      objectifsSuivis.length > 0
+        ? (objectifsSuivis.reduce((a, o) => a + Math.min(o.actuel / o.cible, 1), 0) /
+            objectifsSuivis.length) *
+          100
+        : null;
+    const depensesStabilite = objStore.historiquesMois
+      .slice(-3)
+      .map((m) =>
+        m.enveloppes.filter((e) => e.type !== "Entrée").reduce((a, e) => a + e.depense, 0),
+      );
+    const moyenneStabilite =
+      depensesStabilite.length > 0
+        ? depensesStabilite.reduce((a, v) => a + v, 0) / depensesStabilite.length
+        : 0;
+    const ecartStabilite =
+      depensesStabilite.length > 0
+        ? Math.sqrt(
+            depensesStabilite.reduce((a, v) => a + (v - moyenneStabilite) ** 2, 0) /
+              depensesStabilite.length,
+          )
+        : 0;
+    return {
+      budget:
+        pertinentes.length === 0
+          ? "Aucune catégorie avec un budget ce mois"
+          : depassees.length === 0
+            ? `Aucune catégorie dépassée sur ${pertinentes.length}`
+            : `${depassees.length} catégorie${depassees.length > 1 ? "s" : ""} dépassée${depassees.length > 1 ? "s" : ""} sur ${pertinentes.length} · Dépassement moyen : ${fmt(depassementMoyen)} €`,
+      regularite: `${nbCeMois} transaction${nbCeMois > 1 ? "s" : ""} saisie${nbCeMois > 1 ? "s" : ""} ce mois · ${
+        precedents.length > 0
+          ? `Moyenne habituelle : ${Math.round(precedents.reduce((a, v) => a + v, 0) / precedents.length)}`
+          : "Pas encore d'historique pour une moyenne"
+      }`,
+      epargne: `${fmt(objStore.epargneMois)} € épargnés ce mois · Objectif recommandé : 10 % du budget soit ${fmt(budgetTotalScore * 0.1)} €`,
+      objectifs:
+        avancementMoyen === null
+          ? "Aucun objectif en cours"
+          : `${objectifsSuivis.length} objectif${objectifsSuivis.length > 1 ? "s" : ""} suivi${objectifsSuivis.length > 1 ? "s" : ""} · Avancement moyen : ${Math.round(avancementMoyen)} %`,
+      stabilite:
+        depensesStabilite.length < 2
+          ? "Il faut au moins 2 mois archivés pour mesurer la stabilité"
+          : `Moyenne des ${depensesStabilite.length} derniers mois : ${fmt(moyenneStabilite)} € · Écart moyen : ±${fmt(ecartStabilite)} €`,
+    };
+  })();
   const explicationsScore = genererExplicationsScore(
     {
       enveloppes: objStore.enveloppes,
@@ -2242,7 +2706,7 @@ export default function Analytics() {
       s.annee === moisPrecedentPourSimulation.getFullYear(),
   );
   const objectifPourSimulation = objStore.objectifs
-    .filter((o) => !o.ferme && o.cible > 0)
+    .filter((o) => estObjectifEnCours(o) && o.cible > 0)
     .sort((a, b) => a.cible - a.actuel - (b.cible - b.actuel))[0];
   const rythmeObjectifSimulation = objectifPourSimulation
     ? calculerRythmeObjectif(
@@ -2403,7 +2867,8 @@ export default function Analytics() {
     }
 
     const objectifPlusFaibleRythme = objStore.objectifs
-      .filter((o) => !o.ferme && o.cible > 0)
+      // Un objectif déjà atteint n'est jamais proposé comme levier.
+      .filter((o) => estObjectifEnCours(o) && o.cible > 0)
       .map((o) => ({
         o,
         rythme: calculerRythmeObjectif(o, objStore.historiquesMois, snapshotMoisPrecedentPourSimulation),
@@ -2898,6 +3363,11 @@ export default function Analytics() {
         ? 100
         : 0;
   const labels = moisAffiches.map(({ mois }) => MOIS_LABELS_COMPLETS[mois]);
+  // Bureau web : libellé complet "Novembre 2026" de chaque point de la
+  // courbe d'évolution (infobulle de survol de GraphiqueLignes).
+  const libellesSurvolEvolution = moisAffiches.map(
+    ({ mois, annee }) => `${MOIS_LABELS_COMPLETS[mois]} ${annee}`,
+  );
   // Mois + année, pour le panel de détail par catégorie du tiroir "Entrées
   // d'argent et dépenses par catégorie" (labels seuls seraient ambigus dès
   // que la période couvre un changement d'année).
@@ -3051,6 +3521,55 @@ export default function Analytics() {
   );
   const seriesEntreesParCategorie: SegmentBarreEmpilee[] = sansSeriesNulles(
     construireSeriesParCategorie(categoriesEntreesParCategorie),
+  );
+
+  // RÈGLE À NE JAMAIS CASSER — TOP 3 + "AUTRE", AFFICHAGE UNIQUEMENT
+  // (2026-11-28, cf. utils/regroupementCategories.ts) : appliqué aux
+  // graphiques par catégorie de cet écran, jamais aux séries/répartitions
+  // sources (réutilisées ailleurs : flux, conseils, tutoriel). Jamais quand
+  // un filtre de catégories est actif : l'utilisateur a choisi EXPLICITEMENT
+  // les catégories à voir, aucune ne doit disparaître dans "Autre".
+  const regrouperCategoriesGraphiques = categoriesSelectionnees.length === 0;
+  // Filtre actif : tri décroissant quand même (demande du 2026-11-28), mais
+  // sans aucun regroupement (plafond infini).
+  const nbMaxCategoriesGraphique = regrouperCategoriesGraphiques
+    ? NB_CATEGORIES_GRAPHIQUE
+    : Infinity;
+  const regrouperSeriesGraphique = (series: SegmentBarreEmpilee[]) =>
+    regrouperTopCategories(
+      series,
+      (serie) => serie.donnees.reduce((acc, v) => acc + v, 0),
+      (serie) => serie.label,
+      (reste, libelle) => ({
+        cle: CLE_AUTRE,
+        label: libelle,
+        couleur: COULEUR_AUTRE,
+        donnees: sommerSeries(reste.map((serie) => serie.donnees)),
+      }),
+      nbMaxCategoriesGraphique,
+    );
+  // Jauges : segments à 0 € retirés (2026-11-28), puis tri décroissant +
+  // "Autre" en dernier (regrouperTopCategories).
+  const regrouperSegmentsJauge = (
+    segments: { cle: string; label: string; couleur: string; montant: number }[],
+  ) =>
+    regrouperTopCategories(
+      segments.filter((seg) => seg.montant > 0),
+      (seg) => seg.montant,
+      (seg) => seg.label,
+      (reste, libelle) => ({
+        cle: CLE_AUTRE,
+        label: libelle,
+        couleur: COULEUR_AUTRE,
+        montant: reste.reduce((acc, seg) => acc + seg.montant, 0),
+      }),
+      nbMaxCategoriesGraphique,
+    );
+  const seriesDepensesGraphique = regrouperSeriesGraphique(
+    seriesDepensesParCategorie,
+  );
+  const seriesEntreesGraphique = regrouperSeriesGraphique(
+    seriesEntreesParCategorie,
   );
 
   const moisAvecDonnees = moisAffiches.filter(({ mois, annee }) => {
@@ -3242,7 +3761,9 @@ export default function Analytics() {
       });
     });
   });
+  // Plus grand en premier, jamais une ligne à 0 € (2026-11-28).
   const topDepensesTri = [...topDepensesParCategorie.values()]
+    .filter((d) => d.montant > 0)
     .sort((a, b) => b.montant - a.montant)
     .slice(0, 3);
 
@@ -3252,7 +3773,9 @@ export default function Analytics() {
       s.annee === moisPrecedent.getFullYear(),
   );
   const epargneMoisPrec = snapshotMoisPrecedent?.epargne ?? null;
-  const objectifsAvecDelta = objStore.objectifs.map((obj) => {
+  // "Ce mois-ci" : objectifs atteints/clôturés masqués (2026-11-28, cf.
+  // utils/objectifsEnCours.ts) — même liste pour le filtre du tutoriel.
+  const objectifsAvecDelta = objStore.objectifs.filter(estObjectifEnCours).map((obj) => {
     const { pct, delta, moisRestants, rythmeInsuffisant } =
       calculerRythmeObjectif(obj, objStore.historiquesMois, snapshotMoisPrecedent);
     return { ...obj, pct, delta, moisRestants, rythmeInsuffisant };
@@ -3322,11 +3845,78 @@ export default function Analytics() {
       return { env, depensePrec, delta: env.depense - depensePrec };
     })
     .sort((a, b) => b.env.depense - a.env.depense);
-  const categoriesCompareesChangees = categoriesComparees.filter(
-    (c) => c.delta !== 0,
+  // RÈGLE À NE JAMAIS CASSER — VARIATIONS MENSUELLES COMPACTES (demande
+  // explicite du 2026-11-28, tous supports) : aucune ligne à variation nulle
+  // ou arrondie à 0 (|delta| < 0,50 €, affiché "0 €") — l'ancien tiroir
+  // "Voir les catégories sans changement" est retiré. Les autres sont
+  // classées par |delta| décroissant et réparties en 2 colonnes : "Fortes
+  // variations" (|variation| ≥ SEUIL_FORTE_VARIATION_PCT %, ou catégorie à
+  // 0 € le mois dernier) et "Variations légères" (le reste). Même formule
+  // de pourcentage qu'avant (deltaPct).
+  const SEUIL_FORTE_VARIATION_PCT = 10;
+  const variationsMensuelles = categoriesComparees
+    .filter((c) => Math.abs(c.delta) >= 0.5)
+    .map((c) => ({
+      ...c,
+      deltaPct:
+        c.depensePrec !== 0
+          ? Math.round((c.delta / Math.abs(c.depensePrec)) * 100)
+          : c.env.depense > 0
+            ? 100
+            : 0,
+    }))
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  const variationsFortes = variationsMensuelles.filter(
+    (v) =>
+      v.depensePrec === 0 || Math.abs(v.deltaPct) >= SEUIL_FORTE_VARIATION_PCT,
   );
-  const categoriesCompareesInchangees = categoriesComparees.filter(
-    (c) => c.delta === 0,
+  const variationsLegeres = variationsMensuelles.filter(
+    (v) => !variationsFortes.includes(v),
+  );
+  // Colonnes empilées sur écran étroit (iPhone), côte à côte sinon.
+  const variationsEmpilees = largeurFenetre < 600;
+  const renduColonneVariations = (
+    titre: string,
+    lignes: typeof variationsMensuelles,
+  ) => (
+    <View style={styles.variationsColonne}>
+      <Text style={[styles.variationsTitre, { color: C.texteMuted }]}>
+        {titre}
+      </Text>
+      {lignes.length === 0 ? (
+        <Text style={[styles.variationsVide, { color: C.texteMuted }]}>
+          Aucune
+        </Text>
+      ) : (
+        lignes.map(({ env, delta, deltaPct }) => (
+          <View key={env.id} style={styles.variationsLigne}>
+            <View style={[styles.variationsDot, { backgroundColor: env.couleur }]} />
+            <Text
+              style={[styles.variationsNom, { color: C.texte }]}
+              numberOfLines={1}
+            >
+              {env.nom}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setComparaisonEnPourcentage((v) => !v)}
+              activeOpacity={0.6}
+            >
+              <Text
+                style={[
+                  styles.variationsValeur,
+                  { color: delta <= 0 ? C.accentText : C.peachText },
+                ]}
+              >
+                {delta > 0 ? "▲ " : "▼ "}
+                {comparaisonEnPourcentage
+                  ? `${deltaPct > 0 ? "+" : ""}${deltaPct}%`
+                  : `${delta > 0 ? "+" : ""}${formaterMontant(delta)} €`}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ))
+      )}
+    </View>
   );
 
   // RÈGLE À NE JAMAIS CASSER : Répartition doit refléter TOUTE la période
@@ -3442,8 +4032,26 @@ export default function Analytics() {
         });
       });
     });
+    // RÈGLE (correctif du 2026-11-29) : couleur = celle de la catégorie
+    // VIVANTE du même nom (enveloppesSource, recolorée avec la palette en
+    // vigueur) — jamais la couleur figée d'un snapshot archivé, qui restait
+    // l'ancienne palette sur 3/6 mois (le dernier mois parcouru l'emportait).
+    // Repli sur la couleur archivée seulement si la catégorie n'existe plus.
+    const couleurVivanteParNom = new Map(
+      [...enveloppesSource]
+        .filter((e) => !("supprimeeLe" in e && e.supprimeeLe))
+        .map((e) => [e.nom.trim().toLowerCase(), e.couleur] as const),
+    );
     return [...parCategorie.entries()]
-      .map(([cle, v]) => ({ cle, label: v.nom, couleur: v.couleur, montant: v.montant }))
+      .map(([cle, v]) => ({
+        cle,
+        label: v.nom,
+        couleur:
+          cle === CLE_CATEGORIES_SUPPRIMEES
+            ? v.couleur
+            : couleurVivanteParNom.get(v.nom.toLowerCase()) ?? v.couleur,
+        montant: v.montant,
+      }))
       .sort((a, b) => b.montant - a.montant);
   };
 
@@ -4414,6 +5022,7 @@ export default function Analytics() {
               <View
                 style={[
                   styles.kpiFusionneCard,
+                  estBureauWeb && styles.kpiFusionneCardBureau,
                   { backgroundColor: C.carte, borderColor: C.carteBorder },
                 ]}
               >
@@ -4427,6 +5036,7 @@ export default function Analytics() {
               <View
                 style={[
                   styles.kpiFusionneCard,
+                  estBureauWeb && styles.kpiFusionneCardBureau,
                   { backgroundColor: C.carte, borderColor: C.carteBorder },
                 ]}
               >
@@ -4474,6 +5084,7 @@ export default function Analytics() {
               <View
                 style={[
                   styles.chartCard,
+                  estBureauWeb && styles.chartCardBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.carteBorder,
@@ -4482,7 +5093,10 @@ export default function Analytics() {
                 ]}
               >
                 <GraphiqueDonutCouple
-                  taille={estBureauWeb ? 200 : 140}
+                  // Bureau web : compact (vue d'ensemble partagée en bande,
+                  // 2026-11-28). Mobile : 140, inchangé.
+                  taille={estBureauWeb ? 120 : 140}
+                  survolBureau={estBureauWeb}
                   moi={totauxDonutCouple.moi}
                   partenaire={totauxDonutCouple.partenaire}
                   commun={totauxDonutCouple.commun}
@@ -4507,6 +5121,7 @@ export default function Analytics() {
               <View
                 style={[
                   styles.kpiFusionneCard,
+                  estBureauWeb && styles.kpiFusionneCardBureau,
                   { backgroundColor: C.carte, borderColor: C.carteBorder },
                 ]}
               >
@@ -4520,6 +5135,7 @@ export default function Analytics() {
               <View
                 style={[
                   styles.kpiFusionneCard,
+                  estBureauWeb && styles.kpiFusionneCardBureau,
                   { backgroundColor: C.carte, borderColor: C.carteBorder },
                 ]}
               >
@@ -4532,6 +5148,49 @@ export default function Analytics() {
               </View>
             </View>
           )}
+          {/* Bureau web (2026-11-28, revue d'écran) : taux d'épargne en
+              bande compacte (≥ 48px) — libellé | valeur + jauge | contexte —
+              au lieu d'une grande carte pour un seul chiffre. Mêmes valeurs
+              (tauxEpargne, tauxEpargneLibre/Objectifs). Mobile : carte
+              inchangée. */}
+          {estBureauWeb ? (
+            <View
+              style={[
+                styles.tauxEpargneBande,
+                { backgroundColor: C.carte, borderColor: C.carteBorder },
+              ]}
+            >
+              <Text style={[styles.kpiLabel, styles.tauxEpargneLibelle, { color: C.texteMuted }]}>
+                TAUX D&apos;ÉPARGNE
+              </Text>
+              <View style={styles.tauxEpargneCentre}>
+                <Text style={[styles.tauxEpargneValeur, { color: C.texte }]}>
+                  {tauxEpargne}%
+                </Text>
+                <View
+                  style={[styles.tauxEpargnePiste, { backgroundColor: C.separateur }]}
+                >
+                  <View
+                    style={[
+                      styles.tauxEpargneRemplissage,
+                      {
+                        width: `${Math.max(0, Math.min(100, tauxEpargne))}%`,
+                        backgroundColor: C.peach,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+              <Text
+                style={[styles.kpiDelta, styles.tauxEpargneContexte, { color: C.texteMuted }]}
+                numberOfLines={1}
+              >
+                {estDansUnEspace && vueActive === "partage"
+                  ? "Ce mois-ci"
+                  : `Libre ${tauxEpargneLibre}% · Objectifs ${tauxEpargneObjectifs}%`}
+              </Text>
+            </View>
+          ) : (
           <View style={styles.kpiGrid}>
             <View
               style={[
@@ -4581,10 +5240,11 @@ export default function Analytics() {
               </Text>
             </View>
           </View>
+          )}
 
           {/* RÈGLE À NE JAMAIS CASSER — MASQUÉ EN VUE PARTAGÉE (bug corrigé
               le 2026-09-12) : categoriesComparees (et donc
-              categoriesCompareesChangees/Inchangees, depenseMoisActuel,
+              variationsMensuelles, depenseMoisActuel,
               depenseMoisPrec) dérive de objStore.enveloppes SEUL, jamais
               fusionné avec le partenaire — contrairement à tauxEpargne/
               revenusCombines/depensesCombinees juste au-dessus, qui sont
@@ -4600,6 +5260,7 @@ export default function Analytics() {
           <View
             style={[
               styles.compareCard,
+              styles.compareCardCompact,
               {
                 backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                 borderColor: C.carteBorder,
@@ -4607,7 +5268,7 @@ export default function Analytics() {
               },
             ]}
           >
-            <View style={{ marginBottom: 14 }}>
+            <View style={{ marginBottom: 8 }}>
               <Text style={[styles.compareTitle, { color: C.texte }]}>
                 Variation d&apos;un mois à l&apos;autre — {MOIS_LABELS_COMPLETS[MOIS_ACTUEL]}{" "}
                 vs {MOIS_LABELS_COMPLETS[moisPrecedent.getMonth()]}
@@ -4629,111 +5290,19 @@ export default function Analytics() {
                 </Text>
               </TouchableOpacity>
             </View>
-            {categoriesCompareesChangees.map(({ env, depensePrec, delta }) => {
-              const pct =
-                env.budget > 0 ? Math.round((env.depense / env.budget) * 100) : 0;
-              const deltaPct =
-                depensePrec !== 0
-                  ? Math.round((delta / Math.abs(depensePrec)) * 100)
-                  : env.depense > 0
-                    ? 100
-                    : 0;
-              const texteDelta = comparaisonEnPourcentage
-                ? `${deltaPct > 0 ? "+" : ""}${deltaPct}%`
-                : `${delta > 0 ? "+" : ""}${formaterMontant(delta)} €`;
-              return (
-                <View key={env.id} style={styles.cbarRow}>
-                  <Text
-                    style={[styles.cbarLabel, { color: C.texte }]}
-                    numberOfLines={1}
-                  >
-                    {env.nom}
-                  </Text>
-                  <View
-                    style={[styles.cbarTrack, { backgroundColor: C.separateur }]}
-                  >
-                    <BarreCbarAnimee
-                      pourcentage={Math.min(pct, 100)}
-                      couleur={env.couleur}
-                      style={styles.cbarFill}
-                    />
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => setComparaisonEnPourcentage((v) => !v)}
-                    activeOpacity={0.6}
-                  >
-                    <Text
-                      style={[
-                        styles.cbarVal,
-                        { color: delta <= 0 ? C.accentText : C.peachText },
-                      ]}
-                    >
-                      {texteDelta}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
-
-            {categoriesCompareesInchangees.length > 0 && (
-              <View style={{ marginTop: categoriesCompareesChangees.length > 0 ? 4 : 0 }}>
-                <TouchableOpacity
-                  style={[styles.tiroirBouton, { backgroundColor: C.fondSecondaire }]}
-                  onPress={() =>
-                    setCategoriesInchangeesOuvert(!categoriesInchangeesOuvert)
-                  }
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.tiroirBoutonTexte, { color: C.texte }]}>
-                    Voir les catégories sans changement (
-                    {categoriesCompareesInchangees.length})
-                  </Text>
-                  <Text style={[styles.tiroirChevron, { color: C.texteMuted }]}>
-                    {categoriesInchangeesOuvert ? "▾" : "▸"}
-                  </Text>
-                </TouchableOpacity>
-                {categoriesInchangeesOuvert &&
-                  categoriesCompareesInchangees.map(({ env }) => {
-                    const pct =
-                      env.budget > 0
-                        ? Math.round((env.depense / env.budget) * 100)
-                        : 0;
-                    return (
-                      <View
-                        key={env.id}
-                        style={[styles.cbarRow, { marginTop: 10 }]}
-                      >
-                        <Text
-                          style={[styles.cbarLabel, { color: C.texte }]}
-                          numberOfLines={1}
-                        >
-                          {env.nom}
-                        </Text>
-                        <View
-                          style={[
-                            styles.cbarTrack,
-                            { backgroundColor: C.separateur },
-                          ]}
-                        >
-                          <BarreCbarAnimee
-                            pourcentage={Math.min(pct, 100)}
-                            couleur={env.couleur}
-                            style={styles.cbarFill}
-                          />
-                        </View>
-                        <TouchableOpacity
-                          onPress={() => setComparaisonEnPourcentage((v) => !v)}
-                          activeOpacity={0.6}
-                        >
-                          <Text
-                            style={[styles.cbarVal, { color: C.texteMuted }]}
-                          >
-                            {comparaisonEnPourcentage ? "0%" : "0 €"}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
+            {variationsMensuelles.length === 0 ? (
+              <Text style={[styles.variationsVide, { color: C.texteMuted }]}>
+                Aucune variation par rapport au mois dernier.
+              </Text>
+            ) : (
+              <View
+                style={[
+                  styles.variationsColonnes,
+                  variationsEmpilees && styles.variationsColonnesEmpilees,
+                ]}
+              >
+                {renduColonneVariations("Fortes variations", variationsFortes)}
+                {renduColonneVariations("Variations légères", variationsLegeres)}
               </View>
             )}
 
@@ -4832,6 +5401,11 @@ export default function Analytics() {
                           la zone tactile sans agrandir visuellement l'icône
                           (14px max, cf. contrainte visuelle). */}
                       {option.info && (
+                        <BulleSurvol
+                          actif={estBureauWeb}
+                          titre={option.info.titre}
+                          texte={option.info.message}
+                        >
                         <TouchableOpacity
                           onPress={() =>
                             Alert.alert(option.info!.titre, option.info!.message)
@@ -4857,6 +5431,7 @@ export default function Analytics() {
                             color={C.texteMuted}
                           />
                         </TouchableOpacity>
+                        </BulleSurvol>
                       )}
                     </TouchableOpacity>
                   ))}
@@ -4890,7 +5465,12 @@ export default function Analytics() {
                   </View>
                 )}
 
-                <View style={styles.jaugeBarre}>
+                {/* Bureau web : la carte "Balance partagée" occupe 50 % de la
+                    ligne (tuiles KPI à côté) — jauge pleine largeur de la
+                    carte. */}
+                <View
+                  style={styles.jaugeBarre}
+                >
                   <View
                     style={{
                       flex: Math.max(contributionsCommunes.moiCommun, 0),
@@ -4907,7 +5487,9 @@ export default function Analytics() {
                     }}
                   />
                 </View>
-                <View style={styles.balanceBarreLabelsRow}>
+                <View
+                  style={styles.balanceBarreLabelsRow}
+                >
                   <Text
                     style={[styles.balanceBarreMontant, { color: C.texte }]}
                   >
@@ -4964,6 +5546,9 @@ export default function Analytics() {
                     <TouchableOpacity
                       style={[
                         styles.btnAdopterScenario,
+                        // Bureau web : même gabarit qu'un bouton de mode
+                        // (50/50…), plus un bloc pleine largeur.
+                        estBureauWeb && styles.btnRemboursementBureau,
                         { backgroundColor: C.purple },
                       ]}
                       onPress={confirmerRemboursement}
@@ -4997,12 +5582,18 @@ export default function Analytics() {
               graphique n'apporte plus d'information pertinente dans ce
               contexte — seul "Dépensé vs dépenses prévues" (plus bas) reste
               recalculé et utile avec un filtre catégorie. */}
+          {/* Bureau web (2026-11-28, paire A) : sous-graphiques d'Évolution
+              côte à côte (50 % chacun ; un seul présent = pleine largeur).
+              Mobile : fragments, empilés comme avant. */}
+          <LigneBureau actif={estBureauWeb} etirer gap={16}>
           {!nomFiltreActif && (
-            <>
+            <CelluleBureau actif={estBureauWeb}>
               <View
                 style={[
                   styles.sectionLabelRow,
                   { marginTop: 0, justifyContent: "space-between" },
+                  // En dernier : prime sur les marges ci-dessus (bureau web).
+                  estBureauWeb && styles.titrePaireBureau,
                 ]}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -5020,59 +5611,77 @@ export default function Analytics() {
               <View
                 style={[
                   styles.chartCard,
+                  estBureauWeb && styles.chartCardBureau,
+                  estBureauWeb && styles.chartCardPaireBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.carteBorder,
                   },
                 ]}
               >
-                <GraphiqueEvolutionMulti
-                  key={nbMoisSelectionne}
-                  series={[
-                    {
-                      cle: "disponible",
-                      label: "Budget",
-                      couleur: C.purple,
-                      donnees: donneesDisponibleConsolidees,
-                    },
-                    {
-                      cle: "epargne",
-                      label: "Épargne",
-                      couleur: C.bleuGris,
-                      donnees: donneesEpargneConsolidees,
-                    },
-                    {
-                      cle: "depenses",
-                      label: "Dépenses",
-                      couleur: C.accent,
-                      donnees: donneesReellesConsolidees,
-                    },
-                  ]}
-                  labels={labels}
-                  couleurs={C}
-                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
-                />
+                <MesureLargeur actif={estBureauWeb} etirer>
+                  {(largeurMesuree) => (
+                  <GraphiqueEvolutionMulti
+                    key={nbMoisSelectionne}
+                    largeur={largeurMesuree}
+                    hauteur={estBureauWeb ? CHART_H_PAIRE_EVOLUTION_BUREAU : undefined}
+                    series={[
+                      {
+                        cle: "disponible",
+                        label: "Budget",
+                        couleur: C.purple,
+                        donnees: donneesDisponibleConsolidees,
+                      },
+                      {
+                        cle: "epargne",
+                        label: "Épargne",
+                        couleur: C.bleuGris,
+                        donnees: donneesEpargneConsolidees,
+                      },
+                      {
+                        cle: "depenses",
+                        label: "Dépenses",
+                        couleur: C.accent,
+                        donnees: donneesReellesConsolidees,
+                      },
+                    ]}
+                    labels={labels}
+                    couleurs={C}
+                    fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
+                  />
+                  )}
+                </MesureLargeur>
               </View>
-            </>
+            </CelluleBureau>
           )}
 
           {!filtreEstEntreesUniquement && !filtreEstDepensesUniquement && (
-            <>
+            <CelluleBureau actif={estBureauWeb}>
               <View
                 style={[
                   styles.sectionLabelRow,
                   { justifyContent: "space-between", alignItems: "flex-start" },
+                  // En dernier : prime sur les marges ci-dessus (bureau web).
+                  estBureauWeb && styles.titrePaireBureau,
                 ]}
               >
                 <View>
                   <Text
                     style={[
                       styles.sectionLabel,
-                      { color: C.texteMuted, marginTop: 8, marginBottom: 0 },
+                      {
+                        color: C.texteMuted,
+                        marginTop: estBureauWeb ? 0 : 8,
+                        marginBottom: 0,
+                      },
                     ]}
                   >
                     Dépensé vs dépenses prévues
                   </Text>
+                  {/* Bureau web (2026-11-28, demande explicite) : ligne
+                      "vs prévu" retirée — les 2 cartes de la paire ont le
+                      même en-tête. Mobile : inchangée. */}
+                  {!estBureauWeb && (
                   <TouchableOpacity
                     onPress={() => setDepenseVsPrevuEnPourcentage((v) => !v)}
                     activeOpacity={0.6}
@@ -5093,23 +5702,35 @@ export default function Analytics() {
                       vs prévu
                     </Text>
                   </TouchableOpacity>
+                  )}
                 </View>
               </View>
               <View
                 style={[
                   styles.chartCard,
+                  estBureauWeb && styles.chartCardBureau,
+                  estBureauWeb && styles.chartCardPaireBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.carteBorder,
                   },
                 ]}
               >
-                <GraphiqueLignes
-                  donneesReelles={donneesReellesPourGraphique}
-                  donneesPrevisionnelles={donneesPrevisionnellesPourGraphique}
-                  labels={labels}
-                  couleurs={C}
-                />
+                <MesureLargeur actif={estBureauWeb} etirer>
+                  {(largeurMesuree) => (
+                  <GraphiqueLignes
+                    largeur={largeurMesuree}
+                    libellesSurvol={estBureauWeb ? libellesSurvolEvolution : undefined}
+                    donneesReelles={donneesReellesPourGraphique}
+                    donneesPrevisionnelles={donneesPrevisionnellesPourGraphique}
+                    labels={labels}
+                    couleurs={C}
+                    hauteurGraphique={
+                      estBureauWeb ? CHART_H_PAIRE_EVOLUTION_BUREAU : undefined
+                    }
+                  />
+                  )}
+                </MesureLargeur>
                 <View style={styles.legendeRow}>
                   {/* Détail par catégorie tapable uniquement quand un
                       filtre est actif : sans filtre, le total EST déjà le
@@ -5173,11 +5794,11 @@ export default function Analytics() {
                   )}
                 </View>
               </View>
-            </>
+            </CelluleBureau>
           )}
 
           {filtreEstEntreesUniquement && (
-            <>
+            <CelluleBureau actif={estBureauWeb}>
               <Text
                 style={[
                   styles.sectionLabel,
@@ -5189,25 +5810,32 @@ export default function Analytics() {
               <View
                 style={[
                   styles.chartCard,
+                  estBureauWeb && styles.chartCardBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.carteBorder,
                   },
                 ]}
               >
-                <GraphiqueEvolutionMulti
-                  key={nbMoisSelectionne}
-                  series={seriesEntrees}
-                  labels={labels}
-                  couleurs={C}
-                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
-                />
+                <MesureLargeur actif={estBureauWeb}>
+                  {(largeurMesuree) => (
+                  <GraphiqueEvolutionMulti
+                    key={nbMoisSelectionne}
+                    largeur={largeurMesuree}
+                    hauteur={estBureauWeb ? CHART_H_EVOLUTION_BUREAU : undefined}
+                    series={seriesEntrees}
+                    labels={labels}
+                    couleurs={C}
+                    fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
+                  />
+                  )}
+                </MesureLargeur>
               </View>
-            </>
+            </CelluleBureau>
           )}
 
           {filtreEstDepensesUniquement && (
-            <>
+            <CelluleBureau actif={estBureauWeb}>
               <Text
                 style={[
                   styles.sectionLabel,
@@ -5219,26 +5847,37 @@ export default function Analytics() {
               <View
                 style={[
                   styles.chartCard,
+                  estBureauWeb && styles.chartCardBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.carteBorder,
                   },
                 ]}
               >
-                <GraphiqueEvolutionMulti
-                  key={nbMoisSelectionne}
-                  series={seriesDepenses}
-                  labels={labels}
-                  couleurs={C}
-                  fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
-                />
+                <MesureLargeur actif={estBureauWeb}>
+                  {(largeurMesuree) => (
+                  <GraphiqueEvolutionMulti
+                    key={nbMoisSelectionne}
+                    largeur={largeurMesuree}
+                    hauteur={estBureauWeb ? CHART_H_EVOLUTION_BUREAU : undefined}
+                    series={seriesDepenses}
+                    labels={labels}
+                    couleurs={C}
+                    fondCarte={theme === "sombre" ? C.carte : "#FAFAFA"}
+                  />
+                  )}
+                </MesureLargeur>
               </View>
-            </>
+            </CelluleBureau>
           )}
+          </LigneBureau>
         </TiroirStats>
         </CibleTutoriel>
         </>
   );
+  // Vue partagée (bureau web) : disposition propre de "Répartition", cf.
+  // RÈGLE à l'intérieur du bloc. Défini AVANT le bloc (évalué au rendu).
+  const repartitionPartagee = estDansUnEspace && vueActive === "partage";
   const blocRepartition = (
         <>
         {repartitionTiroirVisible && (
@@ -5259,6 +5898,11 @@ export default function Analytics() {
                   Moi/Partenaire/Commun — ici tout est déjà "commun" par
                   construction, cf. RÈGLE sur seriesEvolutionCommune plus
                   haut). */}
+              {/* Bureau web, vue partagée (2026-11-28) : ligne 1 =
+                  "Évolution des dépenses communes" pleine largeur ; ligne 2 =
+                  répartition par personne | jauges (dépenses, puis entrées
+                  d'argent dans la même colonne). Vue solo : jauges côte à
+                  côte. Mobile : fragments, empilés comme avant. */}
               {estDansUnEspace &&
                 vueActive === "partage" &&
                 contributionsCommunes.nomsCommuns.size > 0 && (
@@ -5274,6 +5918,7 @@ export default function Analytics() {
                     <View
                       style={[
                         styles.chartCard,
+                        estBureauWeb && styles.chartCardBureau,
                         {
                           backgroundColor:
                             theme === "sombre" ? C.carte : "#FAFAFA",
@@ -5281,24 +5926,33 @@ export default function Analytics() {
                         },
                       ]}
                     >
-                      <GraphiqueBarresEmpilees
-                        series={seriesEvolutionCommune}
-                        labels={labelsEvolutionCommune}
-                        couleurs={C}
-                        mode="euro"
-                      />
+                      <MesureLargeur actif={estBureauWeb}>
+                        {(largeurMesuree) => (
+                        <GraphiqueBarresEmpilees
+                          survolBureau={estBureauWeb}
+                          largeur={largeurMesuree}
+                          hauteur={estBureauWeb ? CHART_H_EVOLUTION_BUREAU : undefined}
+                          series={seriesEvolutionCommune}
+                          labels={labelsEvolutionCommune}
+                          couleurs={C}
+                          mode="euro"
+                        />
+                        )}
+                      </MesureLargeur>
                     </View>
                   </>
                 )}
+              <LigneBureau actif={estBureauWeb && repartitionPartagee}>
 
               {estDansUnEspace &&
                 vueActive === "partage" &&
                 repartitionParPersonne.length > 0 && (
-                  <>
+                  <CelluleBureau actif={estBureauWeb}>
                     <Text
                       style={[
                         styles.sectionLabel,
-                        { color: C.texteMuted, marginTop: 16 },
+                        // Bureau web : +8 d'air au-dessus du titre (2026-11-28).
+                        { color: C.texteMuted, marginTop: estBureauWeb ? 8 : 16 },
                       ]}
                     >
                       Répartition par personne ({LABEL_MOIS_ACTUEL})
@@ -5306,6 +5960,7 @@ export default function Analytics() {
                     <View
                       style={[
                         styles.chartCard,
+                        estBureauWeb && styles.chartCardBureau,
                         {
                           backgroundColor:
                             theme === "sombre" ? C.carte : "#FAFAFA",
@@ -5314,41 +5969,83 @@ export default function Analytics() {
                       ]}
                     >
                       <GraphiqueRepartitionCategoriePersonne
-                        segments={repartitionParPersonne}
+                        segments={
+                          regrouperTopCategories(
+                                repartitionParPersonne,
+                                (seg) => seg.total,
+                                (seg) => seg.nom,
+                                (reste, libelle) => ({
+                                  nom: libelle,
+                                  couleur: COULEUR_AUTRE,
+                                  moi: reste.reduce((a, x) => a + x.moi, 0),
+                                  partenaire: reste.reduce(
+                                    (a, x) => a + x.partenaire,
+                                    0,
+                                  ),
+                                  commun: reste.reduce((a, x) => a + x.commun, 0),
+                                  moiReel: reste.reduce((a, x) => a + x.moiReel, 0),
+                                  partenaireReel: reste.reduce(
+                                    (a, x) => a + x.partenaireReel,
+                                    0,
+                                  ),
+                                  total: reste.reduce((a, x) => a + x.total, 0),
+                                }),
+                                nbMaxCategoriesGraphique,
+                              )
+                        }
                         labelPartenaire={membrePartenaire?.prenom || "Partenaire"}
                         couleurMoi={couleurMoi}
                         couleurPartenaire={couleurPartenaire}
                         couleurs={C}
                       />
                     </View>
-                  </>
+                  </CelluleBureau>
                 )}
+              <CelluleBureau actif={estBureauWeb && repartitionPartagee}>
 
+              {/* Bureau web (2026-11-28) : jauges Dépenses | Entrées côte à
+                  côte (50 % chacune ; une seule = pleine largeur). Mobile :
+                  fragments, empilées comme avant. */}
+              <LigneBureau actif={estBureauWeb && !repartitionPartagee} etirer>
               {repartitionDepenses.length > 0 && (
-                <>
-                  <Text style={[styles.sectionLabel, { color: C.texteMuted, marginTop: 0 }]}>
+                <CelluleBureau actif={estBureauWeb && !repartitionPartagee}>
+                  <Text
+                    style={[
+                      styles.sectionLabel,
+                      {
+                        color: C.texteMuted,
+                        marginTop: estBureauWeb && repartitionPartagee ? 8 : 0,
+                      },
+                    ]}
+                  >
                     Répartition des dépenses
                   </Text>
                   <View
                     style={[
                       styles.chartCard,
+                      estBureauWeb && styles.chartCardBureau,
+                      estBureauWeb && !repartitionPartagee && styles.carteEtireeBureau,
                       {
                         backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                         borderColor: C.carteBorder,
                       },
                     ]}
                   >
-                    <JaugeRepartition segments={repartitionDepenses} couleurs={C} />
+                    <JaugeRepartition
+                      segments={regrouperSegmentsJauge(repartitionDepenses)}
+                      couleurs={C}
+                      categorieActive={estBureauWeb ? categorieFiltreGraphique : null}
+                    />
                   </View>
-                </>
+                </CelluleBureau>
               )}
 
               {repartitionEntrees.length > 0 && (
-                <>
+                <CelluleBureau actif={estBureauWeb && !repartitionPartagee}>
                   <Text
                     style={[
                       styles.sectionLabel,
-                      { color: C.texteMuted, marginTop: 8 },
+                      { color: C.texteMuted, marginTop: estBureauWeb && !repartitionPartagee ? 0 : 8 },
                     ]}
                   >
                     Entrées d&apos;argent
@@ -5356,19 +6053,27 @@ export default function Analytics() {
                   <View
                     style={[
                       styles.chartCard,
+                      estBureauWeb && styles.chartCardBureau,
+                      estBureauWeb && !repartitionPartagee && styles.carteEtireeBureau,
                       {
                         backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                         borderColor: C.vertLight,
                       },
                     ]}
                   >
-                    <JaugeRepartition segments={repartitionEntrees} couleurs={C} />
+                    <JaugeRepartition
+                      segments={regrouperSegmentsJauge(repartitionEntrees)}
+                      couleurs={C}
+                      categorieActive={estBureauWeb ? categorieFiltreGraphique : null}
+                    />
                   </View>
-                </>
+                </CelluleBureau>
               )}
-
-              {topDepensesTri.length > 0 && (
-                <>
+              {/* Bureau web : "Top dépenses" retiré (demande explicite du
+                  2026-11-28) — les jauges se partagent la ligne. Mobile :
+                  inchangé, après les jauges. */}
+              {!estBureauWeb && topDepensesTri.length > 0 && (
+                <CelluleBureau actif={estBureauWeb}>
                   <Text
                     style={[
                       styles.sectionLabel,
@@ -5398,34 +6103,26 @@ export default function Analytics() {
                       </Text>
                     </View>
                   ))}
-                </>
+                </CelluleBureau>
               )}
+              </LigneBureau>
+              </CelluleBureau>
+              </LigneBureau>
+
             </TiroirStats>
           </CibleTutoriel>
         )}
         </>
   );
-  const blocParCategorie = (
-        <>
-        {/* RÈGLE : masqué entièrement en vue partagée — "Entrées et dépenses
-            par catégorie" est un détail trop individuel pour avoir une
-            valeur "couple" (demande explicite). Cf. le filtre symétrique
-            sur ETAPES_STATS plus haut, sinon le tutoriel Stats resterait
-            bloqué sur cette étape pour un compte en vue Partagé. */}
-        {!(estDansUnEspace && vueActive === "partage") && (
-        <CibleTutoriel
-          id="tiroir-par-categorie"
-          onMesure={mesurerCibleTutoriel}
-          cleFocus={cleFocusTutoriel}
-        >
-        <TiroirStats
-          titre="Entrées et dépenses par catégorie"
-          labelTemporel={labelPeriode}
-          indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
-          forcerOuvert={tiroirsForcesOuverts.has("par-categorie")}
-        >
-          {seriesDepensesParCategorie.length > 0 && (
-            <>
+  // RÈGLE À NE JAMAIS CASSER — CONTENUS "PAR CATÉGORIE", JSX UNIQUE
+  // (2026-11-28) : rendus dans le tiroir unique "Entrées et dépenses par
+  // catégorie" sur mobile/tablette, et dans 2 cartes distinctes côte à côte
+  // en bureau web (Entrées | Dépenses, même hauteur par étirement de la
+  // ligne). La cible tutoriel "tiroir-par-categorie" est portée par la
+  // carte Dépenses, ou par la carte Entrées si elle est seule — jamais
+  // absente quand le tiroir mobile l'aurait (sinon tutoriel Stats bloqué).
+  const contenuDepensesCategorie = (
+    <>
               <View
                 style={[
                   styles.sectionLabelRow,
@@ -5434,8 +6131,11 @@ export default function Analytics() {
                     alignItems: "center",
                     marginTop: 0,
                   },
+                  // Bureau web : titre porté par la carte, toggle à droite.
+                  estBureauWeb && { justifyContent: "flex-end" },
                 ]}
               >
+                {!estBureauWeb && (
                 <Text
                   style={[
                     styles.sectionLabel,
@@ -5444,6 +6144,7 @@ export default function Analytics() {
                 >
                   Dépenses par catégorie
                 </Text>
+                )}
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <TouchableOpacity
                     onPress={() => setModeDepensesCategorie("pct")}
@@ -5487,27 +6188,37 @@ export default function Analytics() {
               <View
                 style={[
                   styles.chartCard,
+                  estBureauWeb && styles.chartCardBureau,
+                  estBureauWeb && styles.chartCardPaireBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.carteBorder,
                   },
                 ]}
               >
-                <GraphiqueBarresEmpilees
-                  series={seriesDepensesParCategorie}
-                  labels={labels}
-                  couleurs={C}
-                  mode={modeDepensesCategorie}
-                  onTapLegende={(cle) =>
-                    ouvrirDetailCategorieParMois(seriesDepensesParCategorie, cle)
-                  }
-                />
+                <MesureLargeur actif={estBureauWeb} etirer>
+                  {(largeurMesuree) => (
+                  <GraphiqueBarresEmpilees
+                    survolBureau={estBureauWeb}
+                  categorieActive={estBureauWeb ? categorieFiltreGraphique : null}
+                  onSelectionCategorie={estBureauWeb ? basculerFiltreGraphique : undefined}
+                    largeur={largeurMesuree}
+                    hauteur={estBureauWeb ? CHART_H_CATEGORIE_BUREAU : undefined}
+                    series={seriesDepensesGraphique}
+                    labels={labels}
+                    couleurs={C}
+                    mode={modeDepensesCategorie}
+                    onTapLegende={(cle) =>
+                      ouvrirDetailCategorieParMois(seriesDepensesGraphique, cle)
+                    }
+                  />
+                  )}
+                </MesureLargeur>
               </View>
-            </>
-          )}
-
-          {seriesEntreesParCategorie.length > 0 && (
-            <>
+    </>
+  );
+  const contenuEntreesCategorie = (
+    <>
               <View
                 style={[
                   styles.sectionLabelRow,
@@ -5516,8 +6227,11 @@ export default function Analytics() {
                     alignItems: "center",
                     marginTop: 8,
                   },
+                  // Bureau web : titre porté par la carte, toggle à droite.
+                  estBureauWeb && { justifyContent: "flex-end" },
                 ]}
               >
+                {!estBureauWeb && (
                 <Text
                   style={[
                     styles.sectionLabel,
@@ -5526,6 +6240,7 @@ export default function Analytics() {
                 >
                   Entrées d&apos;argent par catégorie
                 </Text>
+                )}
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <TouchableOpacity
                     onPress={() => setModeEntreesCategorie("pct")}
@@ -5569,22 +6284,169 @@ export default function Analytics() {
               <View
                 style={[
                   styles.chartCard,
+                  estBureauWeb && styles.chartCardBureau,
+                  estBureauWeb && styles.chartCardPaireBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.vertLight,
                   },
                 ]}
               >
-                <GraphiqueBarresEmpilees
-                  series={seriesEntreesParCategorie}
-                  labels={labels}
-                  couleurs={C}
-                  mode={modeEntreesCategorie}
-                  onTapLegende={(cle) =>
-                    ouvrirDetailCategorieParMois(seriesEntreesParCategorie, cle)
-                  }
-                />
+                <MesureLargeur actif={estBureauWeb} etirer>
+                  {(largeurMesuree) => (
+                  <GraphiqueBarresEmpilees
+                    survolBureau={estBureauWeb}
+                  categorieActive={estBureauWeb ? categorieFiltreGraphique : null}
+                  onSelectionCategorie={estBureauWeb ? basculerFiltreGraphique : undefined}
+                    largeur={largeurMesuree}
+                    hauteur={estBureauWeb ? CHART_H_CATEGORIE_BUREAU : undefined}
+                    series={seriesEntreesGraphique}
+                    labels={labels}
+                    couleurs={C}
+                    mode={modeEntreesCategorie}
+                    onTapLegende={(cle) =>
+                      ouvrirDetailCategorieParMois(seriesEntreesGraphique, cle)
+                    }
+                  />
+                  )}
+                </MesureLargeur>
               </View>
+    </>
+  );
+  const parCategorieVisible = !(estDansUnEspace && vueActive === "partage");
+  // Bureau web : ordre des blocs propre à la vue partagée (grille bureau).
+  const vuePartageeStats = estDansUnEspace && vueActive === "partage";
+  // RÈGLE (2026-11-28, demande explicite) : en vue partagée bureau web,
+  // "Vue d'ensemble" = 4 tuiles KPI (BandeauKpiBureau), en colonne à droite
+  // de "Balance partagée" (ou en une ligne de 4 si la balance ne s'affiche
+  // pas) — plus de
+  // carte, de donut ni de jauge. Mêmes valeurs consolidées que le bloc
+  // complet (revenusCombines, depensesCombinees, tauxEpargne,
+  // contributionsCommunes.totalCommun), jamais un second calcul. Garde la
+  // cible tutoriel "tiroir-vue-ensemble".
+  const balancePartageeVisible =
+    estDansUnEspace && vueActive === "partage" && contributionsCommunes.totalCommun > 0;
+  const tuilesVueEnsemblePartage = [
+    {
+      cle: "revenus",
+      libelle: "Revenus combinés",
+      valeur: `${formaterMontant(revenusCombines)} €`,
+      accent: ACCENTS_KPI.teal,
+      icone: "Banknote" as const,
+    },
+    {
+      cle: "depenses",
+      libelle: "Dépenses (2 comptes)",
+      valeur: `${formaterMontant(depensesCombinees)} €`,
+      accent: ACCENTS_KPI.rouge,
+      icone: "Receipt" as const,
+    },
+    {
+      cle: "taux",
+      libelle: "Taux d'épargne",
+      valeur: `${tauxEpargne}%`,
+      accent: ACCENTS_KPI.violet,
+      icone: "PiggyBank" as const,
+    },
+    {
+      cle: "communes",
+      libelle: "Dépenses communes",
+      valeur: `${formaterMontant(contributionsCommunes.totalCommun)} €`,
+      accent: ACCENTS_KPI.rouge,
+      icone: "Receipt" as const,
+    },
+  ];
+  const blocVueEnsemblePartageBureau = (
+    <CibleTutoriel
+      id="tiroir-vue-ensemble"
+      onMesure={mesurerCibleTutoriel}
+      cleFocus={cleFocusTutoriel}
+    >
+      {/* Mêmes tuiles KPI que le bandeau (refonte du 2026-11-29). */}
+      <BandeauKpiBureau
+        tuiles={tuilesVueEnsemblePartage}
+        colonnes={balancePartageeVisible ? 1 : 4}
+      />
+    </CibleTutoriel>
+  );
+  const carteDepensesCategorieBureau =
+    seriesDepensesParCategorie.length > 0 ||
+    seriesEntreesParCategorie.length === 0;
+  const tiroirEntreesCategorieBureau = (
+    <TiroirStats
+      etirer
+      titre="Entrées par catégorie"
+      labelTemporel={labelPeriode}
+      indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
+    >
+      {contenuEntreesCategorie}
+    </TiroirStats>
+  );
+  const blocEntreesCategorieBureau =
+    parCategorieVisible && seriesEntreesParCategorie.length > 0 ? (
+      carteDepensesCategorieBureau ? (
+        tiroirEntreesCategorieBureau
+      ) : (
+        <CibleTutoriel
+          id="tiroir-par-categorie"
+          onMesure={mesurerCibleTutoriel}
+          cleFocus={cleFocusTutoriel}
+          style={styles.cibleEtireeBureau}
+        >
+          {tiroirEntreesCategorieBureau}
+        </CibleTutoriel>
+      )
+    ) : null;
+  const blocDepensesCategorieBureau =
+    parCategorieVisible && carteDepensesCategorieBureau ? (
+      <CibleTutoriel
+        id="tiroir-par-categorie"
+        onMesure={mesurerCibleTutoriel}
+        cleFocus={cleFocusTutoriel}
+        style={styles.cibleEtireeBureau}
+      >
+        <TiroirStats
+          etirer
+          titre="Dépenses par catégorie"
+          labelTemporel={labelPeriode}
+          indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
+          forcerOuvert={tiroirsForcesOuverts.has("par-categorie")}
+        >
+          {seriesDepensesParCategorie.length > 0 && contenuDepensesCategorie}
+        </TiroirStats>
+      </CibleTutoriel>
+    ) : null;
+  const blocParCategorie = (
+        <>
+        {/* RÈGLE : masqué entièrement en vue partagée — "Entrées et dépenses
+            par catégorie" est un détail trop individuel pour avoir une
+            valeur "couple" (demande explicite). Cf. le filtre symétrique
+            sur ETAPES_STATS plus haut, sinon le tutoriel Stats resterait
+            bloqué sur cette étape pour un compte en vue Partagé. */}
+        {!(estDansUnEspace && vueActive === "partage") && (
+        <CibleTutoriel
+          id="tiroir-par-categorie"
+          onMesure={mesurerCibleTutoriel}
+          cleFocus={cleFocusTutoriel}
+        >
+        <TiroirStats
+          titre="Entrées et dépenses par catégorie"
+          labelTemporel={labelPeriode}
+          indicateurFiltre={nomFiltreActif ? renderIndicateurFiltre() : undefined}
+          forcerOuvert={tiroirsForcesOuverts.has("par-categorie")}
+        >
+          {/* Mobile/tablette uniquement depuis le 2026-11-28 : en bureau
+              web, ces 2 contenus vivent dans 2 cartes distinctes (cf.
+              blocEntreesCategorieBureau / blocDepensesCategorieBureau). */}
+          {seriesDepensesParCategorie.length > 0 && (
+            <>
+              {contenuDepensesCategorie}
+            </>
+          )}
+
+          {seriesEntreesParCategorie.length > 0 && (
+            <>
+              {contenuEntreesCategorie}
             </>
           )}
         </TiroirStats>
@@ -5605,18 +6467,27 @@ export default function Analytics() {
             labelTemporel={LABEL_MOIS_ACTUEL}
             forcerOuvert={tiroirsForcesOuverts.has("ce-mois")}
           >
+            {/* Bureau web (2026-11-28) : objectifs compacts en grille 2
+                colonnes (barre 8px, padding 12). Mobile : liste inchangée. */}
+            <GrilleBureau actif={estBureauWeb} colonnes={2}>
             {objectifsAvecDelta.map((obj) => (
               <View
                 key={obj.id}
                 style={[
                   styles.objectifStatItem,
+                  estBureauWeb && styles.objectifStatItemBureau,
                   {
                     backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
                     borderColor: C.carteBorder,
                   },
                 ]}
               >
-                <View style={styles.objectifStatHeader}>
+                <View
+                  style={[
+                    styles.objectifStatHeader,
+                    estBureauWeb && styles.objectifStatHeaderBureau,
+                  ]}
+                >
                   <Text
                     style={[styles.objectifStatNom, { color: C.texte }]}
                     numberOfLines={1}
@@ -5627,7 +6498,13 @@ export default function Analytics() {
                     {Math.round(obj.pct)}%
                   </Text>
                 </View>
-                <View style={[styles.cbarTrack, { backgroundColor: C.separateur }]}>
+                <View
+                  style={[
+                    styles.cbarTrack,
+                    estBureauWeb && styles.cbarTrackObjectifBureau,
+                    { backgroundColor: C.separateur },
+                  ]}
+                >
                   <BarreCbarAnimee
                     pourcentage={obj.pct}
                     couleur={obj.couleur}
@@ -5648,7 +6525,12 @@ export default function Analytics() {
                     Rythme actuel insuffisant pour estimer une date
                   </Text>
                 )}
-                <View style={styles.objectifStatFooter}>
+                <View
+                  style={[
+                    styles.objectifStatFooter,
+                    estBureauWeb && styles.objectifStatFooterBureau,
+                  ]}
+                >
                   <Text
                     style={[styles.objectifStatMontant, { color: C.texteMuted }]}
                   >
@@ -5668,6 +6550,7 @@ export default function Analytics() {
                 </View>
               </View>
             ))}
+            </GrilleBureau>
           </TiroirStats>
           </CibleTutoriel>
         )}
@@ -5725,397 +6608,106 @@ export default function Analytics() {
         </>
   );
 
-  return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: C.fondPage },
-        // RÈGLE — iPad : marge horizontale généreuse plutôt que des
-        // tiroirs/graphiques étirés bord à bord sur toute la largeur d'un
-        // iPad — même esprit que styleModaleTablette pour les modales.
-        // Jamais en bureau web : contenu plafonné à 1200px
-        // (ConteneurLargeurBureau) avec ses propres marges (containerBureau).
-        estTablette && !estBureauWeb && { paddingHorizontal: 80 },
-        estBureauWeb && styles.containerBureau,
-      ]}
-    >
-      <ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={rafraichissementEnCours}
-            onRefresh={gererRafraichissement}
-            tintColor={C.accent}
-          />
-        }
-      >
-        {/* Bureau web : contenu plafonné à 1200px et centré (à l'intérieur
-            du ScrollView, donc sans etirer). Mobile : simple fragment. */}
-        <ConteneurLargeurBureau actif={estBureauWeb}>
-        <View
-          style={[
-            styles.header,
-            styles.headerRow,
-            estBureauWeb && styles.headerBureau,
-          ]}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <View>
-              <Text style={[styles.titre, { color: C.texte }]}>Statistiques</Text>
-              <Text style={[styles.sousTitre, { color: C.texteMuted }]}>
-                {MOIS_LABELS_COMPLETS[MOIS_ACTUEL]} {ANNEE_ACTUELLE}
-              </Text>
-            </View>
-            <SwitcherEspacePartage />
-          </View>
-          <CibleTutoriel
-            id="bilan"
-            onMesure={mesurerCibleTutoriel}
-            cleFocus={cleFocusTutoriel}
-          >
-          <TouchableOpacity
-            style={[
-              styles.btnMenu,
-              { backgroundColor: C.fondSecondaire, borderColor: C.carteBorder },
-            ]}
-            onPress={() => {
-              setModalSeriesVisible(true);
-              setVueModalStats("vista");
-              scrollVistaRef.current?.scrollTo({ y: 0, animated: false });
-            }}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Voir la santé financière et les séries"
-          >
-            <Text style={[styles.btnMenuTexte, { color: C.texte }]}>
-              Ton bilan
-            </Text>
-          </TouchableOpacity>
-          </CibleTutoriel>
-        </View>
-
-        <CibleTutoriel
-          id="filtre"
-          onMesure={mesurerCibleTutoriel}
-          cleFocus={cleFocusTutoriel}
-        >
-        <View style={styles.chipRow}>
-          {(["global", "categorie"] as Vue[]).map((v) => (
-            <TouchableOpacity
-              key={v}
-              style={[
-                styles.chip,
-                { backgroundColor: C.fondSecondaire, borderColor: C.carteBorder },
-                vue === v && { backgroundColor: C.purple, borderColor: C.purple },
-              ]}
-              onPress={() => {
-                setVue(v);
-                if (v === "categorie") setTiroirOuvert(true);
-                else {
-                  setTiroirOuvert(false);
-                  setCategoriesSelectionnees([]);
-                }
-              }}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.chipTexte,
-                  { color: C.texteMuted },
-                  vue === v && styles.chipTexteActif,
-                ]}
-              >
-                {v === "global"
-                  ? "Global"
-                  : `Par catégorie${categoriesSelectionnees.length > 0 ? ` (${categoriesSelectionnees.length})` : ""}`}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-        </CibleTutoriel>
-
-        {vue === "categorie" && (
-          <TouchableOpacity
-            style={[
-              styles.tiroirBouton,
-              { backgroundColor: C.fondSecondaire, borderColor: C.carteBorder },
-            ]}
-            onPress={() => setTiroirOuvert(!titoirOuvert)}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.tiroirBoutonTexte, { color: C.texte }]}>
-              {categoriesSelectionnees.length === 0
-                ? "Sélectionner des catégories"
-                : `${categoriesSelectionnees.length} catégorie${categoriesSelectionnees.length > 1 ? "s" : ""} sélectionnée${categoriesSelectionnees.length > 1 ? "s" : ""}`}
-            </Text>
-            <Text style={[styles.tiroirChevron, { color: C.texteMuted }]}>
-              {titoirOuvert ? "▾" : "▸"}
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        {vue === "categorie" && titoirOuvert && (
-          <View
-            style={[
-              styles.tiroirContenu,
-              {
-                backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
-                borderColor: C.carteBorder,
-              },
-            ]}
-          >
-            {depensesFiltre.length > 0 && (
-              <>
-                <Text style={[styles.tiroirGroupeLabel, { color: C.texteMuted }]}>
-                  DÉPENSES
-                </Text>
-                <View style={styles.tiroirGrille}>
-                  {depensesFiltre.map(renderPastilleCategorie)}
-                </View>
-              </>
-            )}
-            {entreesFiltre.length > 0 && (
-              <>
-                <Text style={[styles.tiroirGroupeLabel, { color: C.texteMuted }]}>
-                  ENTRÉES D&apos;ARGENT
-                </Text>
-                <View style={styles.tiroirGrille}>
-                  {entreesFiltre.map(renderPastilleCategorie)}
-                </View>
-              </>
-            )}
-            {categoriesSelectionnees.length > 0 && (
-              <TouchableOpacity
-                style={styles.tiroirReset}
-                onPress={() => setCategoriesSelectionnees([])}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.tiroirResetTexte, { color: C.texteMuted }]}>
-                  Tout déselectionner
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
-
-        {/* Seul le tiroir "Évolution dans le temps" recalcule réellement
-            son contenu à partir de categoriesSelectionnees (via
-            enveloppesFiltrees, cf. donneesReelles/donneesPrevisionnelles
-            plus bas) — Répartition/Top dépenses ne filtrent pas par
-            catégorie aujourd'hui, donc ne sont volontairement pas listés
-            ici : l'annoncer serait trompeur tant que ce n'est pas vrai. */}
-        {nomFiltreActif && (
-          <Text style={[styles.filtreImpactTexte, { color: C.texteMuted }]}>
-            Filtre appliqué sur : Évolution dans le temps
-          </Text>
-        )}
-
-        {/* RÈGLE À NE JAMAIS CASSER — REDESIGN DU 2026-09-13 (remplace le
-            Picker natif modal) : rangée de chips, un par valeur de
-            OPTIONS_PERIODE_STATS — chaque chip verrouillé (verrouillePub)
-            affiche une icône cadenas et déclenche la pub au tap au lieu de
-            sélectionner directement ; "prochaine" (pas assez d'historique)
-            reste désactivé (disabled), jamais cliquable. La sélection
-            visible (fond plein) suit `nbMois` (déjà clampé), jamais
-            `nbMoisSelectionne` brut — même RÈGLE que le label déjà en place
-            plus bas pour "Ce qu'il faut retenir", jamais une valeur non
-            réellement affichée montrée comme sélectionnée. */}
-        <CibleTutoriel
-          id="periode"
-          onMesure={mesurerCibleTutoriel}
-          cleFocus={cleFocusTutoriel}
-        >
-          <View style={styles.periodeChipsRow}>
-            {optionsPeriode.map((o) => {
-              const actif = nbMois === o.valeur && !o.verrouillePub;
-              return (
-                <TouchableOpacity
-                  key={o.valeur}
-                  style={[
-                    styles.periodeChip,
-                    {
-                      backgroundColor: C.fondSecondaire,
-                      borderColor: C.carteBorder,
-                    },
-                    actif && { backgroundColor: C.purple, borderColor: C.purple },
-                  ]}
-                  disabled={
-                    !o.disponible ||
-                    (o.verrouillePub && enCoursDeblocagePeriodeStats)
-                  }
-                  onPress={() => {
-                    if (o.verrouillePub) {
-                      declencherPubPeriodeStats();
-                      return;
-                    }
-                    setNbMoisSelectionne(o.valeur);
-                    // RÈGLE : persisté UNIQUEMENT sur un choix explicite de
-                    // l'utilisateur (jamais la valeur calculée par
-                    // periodeParDefautSelonAnciennete) — cf. RÈGLE sur
-                    // l'effet de chargement plus haut, "si l'utilisateur a
-                    // déjà choisi une période, garder son choix".
-                    if (objStore.userId) {
-                      AsyncStorage.setItem(
-                        `${PREFIXE_CLE_PERIODE_STATS}${objStore.userId}`,
-                        String(o.valeur),
-                      ).catch(() => {});
-                    }
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[
-                      styles.periodeChipTexte,
-                      {
-                        color: actif
-                          ? "#FFFFFF"
-                          : o.disponible
-                            ? C.texte
-                            : C.texteMuted,
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {/* RÈGLE : suffixe "bientôt" pour une option pas encore
-                        disponible faute d'historique suffisant (o.prochaine)
-                        — sans lui, un chip grisé était indiscernable d'un
-                        bug (revue du 2026-09-13). Même esprit que l'ancien
-                        suffixe "(bientôt disponible)" du Picker retiré,
-                        raccourci pour tenir dans un chip. */}
-                    {o.prochaine ? `${o.label} (bientôt)` : o.label}
+  // RÈGLE À NE JAMAIS CASSER — "TON BILAN", JSX UNIQUE (2026-11-28) :
+  // contenu des 4 onglets (Vista/Santé/Trophées/Simulation), partagé entre
+  // la modale (mobile/tablette) et le panneau fixe de droite (bureau web).
+  // Même convention que les autres blocs de cet écran (blocEvolution...) :
+  // une constante JSX dans la closure plutôt qu'un composant séparé, qui
+  // devrait recevoir la centaine d'états/handlers lus par ces onglets.
+  // Jamais dupliquer ce contenu ailleurs.
+  // RÈGLE À NE JAMAIS CASSER — "VISTA A REMARQUÉ", JSX UNIQUE (2026-11-28) :
+  // lignes d'insights partagées entre l'onglet Vista de "Ton bilan" (mobile/
+  // tablette, carte serieCarte inchangée) et, en bureau web, une carte
+  // dédiée à côté de "Ce qu'il faut retenir" (2 colonnes à 50 %). Jamais
+  // dupliquer ces lignes.
+  const lignesVistaRemarque = analyseFlux ? (
+    <>
+                <View style={styles.observationLigne}>
+                  <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
+                  <Text style={[styles.observationTexte, { color: C.texte }]}>
+                    {analyseFlux.insight1}
                   </Text>
-                  {/* RÈGLE : le cadenas ne s'affiche que si l'option est
-                      RÉELLEMENT accessible via une pub (o.disponible) —
-                      une option pas encore disponible faute d'historique
-                      suffisant est juste grisée/désactivée, jamais un
-                      cadenas trompeur suggérant qu'une pub suffirait. */}
-                  {o.verrouillePub && o.disponible && (
-                    <Ionicons
-                      name="lock-closed-outline"
-                      size={13}
-                      color={actif ? "#FFFFFF" : C.texteMuted}
-                    />
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </CibleTutoriel>
-
-        {pasSuffisammentDonnees && (
-          <View
-            style={[
-              styles.banniereInfo,
-              theme === "sombre"
-                ? {
-                    backgroundColor: C.carte,
-                    borderWidth: 0.5,
-                    borderColor: C.carteBorder,
-                  }
-                : { backgroundColor: C.fond },
-            ]}
-          >
-            <Text
-              style={[
-                styles.banniereInfoTexte,
-                { color: theme === "sombre" ? C.purpleText : C.texte },
-              ]}
-            >
-              {nbMoisAvecDonnees === 1
-                ? `Données disponibles pour 1 mois seulement. Reviens dans ${nbMois - nbMoisAvecDonnees} mois pour une vue complète sur ${nbMois} mois.`
-                : `Données disponibles pour ${nbMoisAvecDonnees} mois sur ${nbMois}. La vue sera complète dans ${nbMois - nbMoisAvecDonnees} mois.`}
-            </Text>
-          </View>
-        )}
-
-        {estBureauWeb ? (
-          <View style={styles.bureauDeuxColonnes}>
-            <View style={styles.bureauColonneGauche}>
-              {blocEvolution}
-              {blocRepartition}
-              {blocParCategorie}
-            </View>
-            <View style={styles.bureauColonneDroite}>
-              {blocVueEnsemble}
-              {blocBalancePartagee}
-              {blocCeMois}
-              {blocRetenir}
-            </View>
-          </View>
-        ) : (
-          <>
-            {blocVueEnsemble}
-            {blocBalancePartagee}
-            {blocEvolution}
-            {blocRepartition}
-            {blocParCategorie}
-            {blocCeMois}
-            {blocRetenir}
-          </>
-        )}
-
-        <View style={{ height: 40 }} />
-        </ConteneurLargeurBureau>
-      </ScrollView>
-
-      <Modal
-        visible={modalSeriesVisible}
-        transparent
-        animationType={reduireAnimations ? "none" : "slide"}
-        onRequestClose={() => setModalSeriesVisible(false)}
-      >
-        {/* RÈGLE À NE JAMAIS CASSER — View SIMPLE, PAS TouchableOpacity :
-            un TouchableOpacity ici (même avec un onPress no-op côté carte
-            pour absorber le tap) interfère avec la négociation de geste du
-            ScrollView (symptôme confirmé : scroll peu fluide/qui répond mal
-            malgré un ScrollView par ailleurs correctement configuré). La
-            fermeture au tap sur le fond n'existe donc plus ici — seuls le
-            bouton "Terminé" et onRequestClose (bouton retour Android)
-            ferment la modale désormais, jamais un TouchableOpacity qui
-            enveloppe le contenu scrollable. */}
-        <View
-          style={[
-            styles.modalOverlayTouch,
-            estTablette && styles.modalOverlayTouchTablette,
-          ]}
-        >
-          <View
-            style={[
-              styles.modalCardBadges,
-              { backgroundColor: C.carte, height: HAUTEUR_MODALE_TON_BILAN },
-              // RÈGLE — iPad : "Ton bilan" a droit à une largeur plus
-              // généreuse (760) que les autres modales (600 par défaut,
-              // cf. styleModaleTablette) — 4 onglets riches en graphiques,
-              // pas un simple formulaire.
-              styleModaleTablette(estTablette, 760),
-            ]}
-          >
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={[styles.modalTitre, { color: C.texte }]}>
-                  Ton bilan
-                </Text>
-                <Text style={[styles.sousTitre, { color: C.texteMuted }]}>
-                  {vueModalStats === "vista"
-                    ? "Vue d'ensemble de ta situation"
-                    : vueModalStats === "sante"
-                      ? "Ta santé financière"
-                      : vueModalStats === "trophees"
-                        ? "Tes réussites, débloquées au fil du temps"
-                        : "Et si tu ajustais un budget ?"}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setModalSeriesVisible(false)}
-                activeOpacity={0.6}
-              >
-                <Text style={[styles.modalTermine, { color: C.purple }]}>
-                  Terminé
-                </Text>
-              </TouchableOpacity>
-            </View>
-
+                </View>
+                {/* RÈGLE : même correctif P020 que TonBilanVerrou plus
+                    haut — ne monte (et ne charge une pub via
+                    useDeblocagePub) que si déjà déverrouillé, ou si
+                    l'onglet Vista est réellement actif. Une fois
+                    tonBilanVisible vrai, useDeblocagePub ne charge de
+                    toute façon plus rien (dejaDeverrouille), donc cette
+                    condition ne change rien au cas déjà déverrouillé —
+                    seulement au cas verrouillé + onglet non actif. */}
+                {/* Bureau web : bloc toujours visible hors des onglets (cf.
+                    RÈGLE "VISTA A REMARQUÉ" plus haut) — même esprit que
+                    P020 : ne charge une pub que si le bloc est affiché. */}
+                {(tonBilanVisible || vueModalStats === "vista" || estBureauWeb) && (
+                  <InsightVerrouille
+                    deverrouille={tonBilanVisible}
+                    onDeverrouille={() => setTonBilanDebloque(true)}
+                  >
+                    <View style={[styles.observationLigne, { marginTop: 6 }]}>
+                      <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
+                      <Text style={[styles.observationTexte, { color: C.texte }]}>
+                        {analyseFlux.insight2}
+                      </Text>
+                    </View>
+                  </InsightVerrouille>
+                )}
+    </>
+  ) : null;
+  // RÈGLE À NE JAMAIS CASSER — "TON BILAN" BUREAU WEB EN BLOC COMPLET
+  // (2026-11-28) : en bureau web, chaque onglet prend la hauteur de son
+  // contenu (pas de flex: 1, scroll interne désactivé) et la carte n'a plus
+  // de hauteur fixe — l'onglet actif est entièrement visible, la carte
+  // s'adapte à chaque onglet sans jamais rogner. Les 4 onglets restent
+  // TOUJOURS montés (visibilité via `display`, cf. RÈGLE "TOUJOURS MONTÉ").
+  // Mobile/tablette (modale) : flex: 1 + scroll, strictement inchangés —
+  // la modale garde sa hauteur fixe HAUTEUR_MODALE_TON_BILAN.
+  const styleOngletBilan = (actif: boolean) =>
+    estBureauWeb
+      ? { width: "100%" as const, display: actif ? ("flex" as const) : ("none" as const) }
+      : {
+          flex: 1,
+          width: "100%" as const,
+          display: actif ? ("flex" as const) : ("none" as const),
+        };
+  // Graphique de flux : mêmes données qu'avant, dédoublonnées par libellé
+  // juste avant l'affichage (utils/fluxDedoublonnage.ts) — les calculs de
+  // totaux/analyses en amont gardent les nœuds d'origine.
+  const fluxDedoublonne = fusionnerNoeudsFluxParLibelle({
+    colonnes: [
+      {
+        titre: "Entrées d'argent",
+        noeuds: affichagePartageFlux ? fluxNoeudsEntreesFusionnees : fluxNoeudsEntrees,
+      },
+      {
+        titre: "Catégories",
+        noeuds: affichagePartageFlux
+          ? fluxNoeudsCategoriesFusionnees
+          : fluxNoeudsCategories,
+      },
+      {
+        titre: "Destination",
+        noeuds: affichagePartageFlux
+          ? fluxNoeudsDestinationFusionnes
+          : fluxNoeudsDestination,
+      },
+    ],
+    liens: affichagePartageFlux
+      ? [...fluxLiensVersDestination, ...fluxLiensVersDestinationPartenaire]
+      : fluxLiensVersDestination,
+    idsNoeudsDirects: idsNoeudsDirectsFusionnes,
+    variationParNoeud: affichagePartageFlux ? undefined : fluxVariationParCategorie,
+  });
+  const sousTitreBilan =
+    vueModalStats === "vista"
+      ? "Vue d'ensemble de ta situation"
+      : vueModalStats === "sante"
+        ? "Ta santé financière"
+        : vueModalStats === "trophees"
+          ? "Tes réussites, débloquées au fil du temps"
+          : "Et si tu ajustais un budget ?";
+  const blocBilanContenu = (
+    <>
             {/* RÈGLE À NE JAMAIS CASSER : "Ton bilan" est structuré en 4
                 onglets horizontaux (Vista / Santé / Trophées / Et si...),
                 pas une seule page scrollable — chaque onglet vit dans son
@@ -6126,12 +6718,22 @@ export default function Analytics() {
                 Chaque section vit dans sa propre carte (styles.serieCarte)
                 avec un titre — jamais de texte flottant hors d'un bloc
                 identifié. */}
-            <View style={[styles.tabsRow, { backgroundColor: C.fondSecondaire }]}>
+            {/* Bureau web (2026-11-28) : grands onglets (tailles exactes,
+                TaillesExactes sans effet hors bureau web). */}
+            <TaillesExactes>
+            <View
+              style={[
+                styles.tabsRow,
+                estBureauWeb && styles.tabsRowBilanBureau,
+                { backgroundColor: C.fondSecondaire },
+              ]}
+            >
               {(["vista", "sante", "trophees", "simulateur"] as const).map((v) => (
                 <TouchableOpacity
                   key={v}
                   style={[
                     styles.tabBtn,
+                    estBureauWeb && styles.tabBtnBilanBureau,
                     vueModalStats === v && [styles.tabBtnActif, { backgroundColor: C.carte }],
                   ]}
                   onPress={() => changerVueModalStats(v)}
@@ -6140,6 +6742,7 @@ export default function Analytics() {
                   <Text
                     style={[
                       styles.tabTexte,
+                      estBureauWeb && styles.tabTexteBilanBureau,
                       { color: C.texteMuted },
                       vueModalStats === v && { color: C.purple },
                     ]}
@@ -6155,6 +6758,7 @@ export default function Analytics() {
                 </TouchableOpacity>
               ))}
             </View>
+            </TaillesExactes>
 
             {/* === Onglet 1 : "Vista" — RÈGLE mise à jour le 2026-09-12 :
                 les 4 onglets (Vista/Santé/Trophées/Simulateur) partagent
@@ -6179,14 +6783,24 @@ export default function Analytics() {
               showsVerticalScrollIndicator
               indicatorStyle={theme === "sombre" ? "white" : "black"}
               scrollEventThrottle={16}
-              scrollEnabled
+              scrollEnabled={!estBureauWeb}
               bounces
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
-              style={{ flex: 1, width: "100%", display: vueModalStats === "vista" ? "flex" : "none" }}
+              style={styleOngletBilan(vueModalStats === "vista")}
               contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 26, paddingBottom: 60 }}
             >
-            <View style={[styles.serieCarte, { backgroundColor: C.fondSecondaire }]}>
+            {/* Bureau web (2026-11-28) : padding vertical 24 autour du
+                graphique de flux (libellés en bord jamais collés/rognés).
+                Sa hauteur reste celle de GraphiqueFlux (plancher 0.45 ×
+                fenêtre, RÈGLE CLAUDE.md) — jamais modifiée ici. */}
+            <View
+              style={[
+                styles.serieCarte,
+                estBureauWeb && styles.serieCarteFluxBureau,
+                { backgroundColor: C.fondSecondaire },
+              ]}
+            >
               <View style={styles.serieEnTete}>
                 <View
                   style={[styles.serieIconeFond, { backgroundColor: C.bleuGrisLight }]}
@@ -6274,32 +6888,11 @@ export default function Analytics() {
                     : fluxNoeudsEntrees.length > 0 &&
                       fluxNoeudsDestination.length > 0) ? (
                     <GraphiqueFlux
-                      colonnes={[
-                        {
-                          titre: "Entrées d'argent",
-                          noeuds: affichagePartageFlux
-                            ? fluxNoeudsEntreesFusionnees
-                            : fluxNoeudsEntrees,
-                        },
-                        {
-                          titre: "Catégories",
-                          noeuds: affichagePartageFlux
-                            ? fluxNoeudsCategoriesFusionnees
-                            : fluxNoeudsCategories,
-                        },
-                        {
-                          titre: "Destination",
-                          noeuds: affichagePartageFlux
-                            ? fluxNoeudsDestinationFusionnes
-                            : fluxNoeudsDestination,
-                        },
-                      ]}
-                      liensVersDestination={
-                        affichagePartageFlux
-                          ? [...fluxLiensVersDestination, ...fluxLiensVersDestinationPartenaire]
-                          : fluxLiensVersDestination
-                      }
-                      idsNoeudsDirects={idsNoeudsDirectsFusionnes}
+                      // Nœuds dédoublonnés par libellé (cf. RÈGLE dans
+                      // utils/fluxDedoublonnage.ts, 2026-11-28).
+                      colonnes={fluxDedoublonne.colonnes}
+                      liensVersDestination={fluxDedoublonne.liens}
+                      idsNoeudsDirects={fluxDedoublonne.idsNoeudsDirects}
                       couleurs={C}
                       fondCarte={C.carte}
                       reduireAnimations={reduireAnimations}
@@ -6309,10 +6902,17 @@ export default function Analytics() {
                       // le flux consolidé se limite au mois en cours) ;
                       // omis plutôt qu'à moitié fusionné. Prop optionnelle
                       // (GraphiqueFlux.tsx), aucun changement de composant.
-                      variationParNoeud={
-                        affichagePartageFlux ? undefined : fluxVariationParCategorie
-                      }
+                      variationParNoeud={fluxDedoublonne.variationParNoeud}
+                      libelleFiltre={estBureauWeb ? categorieFiltreGraphique : null}
                       modeAffichage={modeAffichageFlux}
+                      hauteurMinSupplementaire={
+                        estBureauWeb ? CHART_H_FLUX_BUREAU : undefined
+                      }
+                      // Bureau web : espacement entre bandes 32 (14 → 21 →
+                      // 32, +50 % deux fois) et nœuds de 40 min (×2) —
+                      // libellés jamais masqués. Mobile : 14/14 inchangés.
+                      espacementNoeuds={estBureauWeb ? 32 : undefined}
+                      hauteurMinNoeud={estBureauWeb ? 40 : undefined}
                     />
                   ) : (
                     <Text style={[styles.fluxVideTexte, { color: C.texteMuted }]}>
@@ -6341,7 +6941,9 @@ export default function Analytics() {
               )}
             </View>
 
-            {analyseFlux && (
+            {/* Bureau web : affiché à côté de "Ce qu'il faut retenir", hors
+                des onglets (cf. RÈGLE "VISTA A REMARQUÉ"). */}
+            {!estBureauWeb && analyseFlux && (
               <View
                 style={[styles.serieCarte, { backgroundColor: C.fondSecondaire }]}
               >
@@ -6363,33 +6965,7 @@ export default function Analytics() {
                     recalculent automatiquement à chaque changement de
                     nbMoisFlux puisque analyseFlux est recalculé à chaque
                     rendu, sans mémoïsation figée. */}
-                <View style={styles.observationLigne}>
-                  <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
-                  <Text style={[styles.observationTexte, { color: C.texte }]}>
-                    {analyseFlux.insight1}
-                  </Text>
-                </View>
-                {/* RÈGLE : même correctif P020 que TonBilanVerrou plus
-                    haut — ne monte (et ne charge une pub via
-                    useDeblocagePub) que si déjà déverrouillé, ou si
-                    l'onglet Vista est réellement actif. Une fois
-                    tonBilanVisible vrai, useDeblocagePub ne charge de
-                    toute façon plus rien (dejaDeverrouille), donc cette
-                    condition ne change rien au cas déjà déverrouillé —
-                    seulement au cas verrouillé + onglet non actif. */}
-                {(tonBilanVisible || vueModalStats === "vista") && (
-                  <InsightVerrouille
-                    deverrouille={tonBilanVisible}
-                    onDeverrouille={() => setTonBilanDebloque(true)}
-                  >
-                    <View style={[styles.observationLigne, { marginTop: 6 }]}>
-                      <View style={[styles.insightDot, { backgroundColor: C.purple }]} />
-                      <Text style={[styles.observationTexte, { color: C.texte }]}>
-                        {analyseFlux.insight2}
-                      </Text>
-                    </View>
-                  </InsightVerrouille>
-                )}
+                {lignesVistaRemarque}
               </View>
             )}
 
@@ -6417,11 +6993,11 @@ export default function Analytics() {
                 showsVerticalScrollIndicator
                 indicatorStyle={theme === "sombre" ? "white" : "black"}
                 scrollEventThrottle={16}
-                scrollEnabled
+                scrollEnabled={!estBureauWeb}
                 bounces
                 nestedScrollEnabled
                 keyboardShouldPersistTaps="handled"
-                style={{ flex: 1, width: "100%", display: vueModalStats === "sante" ? "flex" : "none" }}
+                style={styleOngletBilan(vueModalStats === "sante")}
                 contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 26, paddingBottom: 60 }}
               >
               {/* RÈGLE À NE JAMAIS CASSER — REFONTE DU 2026-09-06 : en vue
@@ -6674,21 +7250,82 @@ export default function Analytics() {
                   </Text>
 
                   {/* B. Décomposition du score, 5 critères */}
-                  <View style={styles.scoreDetailsBloc}>
-                    {CRITERES_SCORE.map((cle) => (
-                      <View key={cle} style={styles.scoreDetailLigne}>
-                        <Text
-                          style={[styles.scoreDetailLabel, { color: C.texteMuted }]}
-                        >
-                          {LIBELLES_CRITERE_SCORE[cle]}
-                        </Text>
-                        <Text style={[styles.scoreDetailValeur, { color: C.texte }]}>
-                          {scoreSante.details[cle] !== null
-                            ? `${Math.round(scoreSante.details[cle] as number)}/${POIDS_CRITERE_SCORE[cle]}`
-                            : "Non disponible"}
-                        </Text>
-                      </View>
-                    ))}
+                  <View ref={refCriteresScore} style={styles.scoreDetailsBloc}>
+                    {/* Bureau web (2026-11-28) : chaque critère est cliquable
+                        et déplie son détail juste en dessous (un seul ouvert
+                        à la fois, re-clic = fermeture) — aucune modale.
+                        Mobile : lignes statiques, inchangées. */}
+                    {CRITERES_SCORE.map((cle) =>
+                      estBureauWeb ? (
+                        <View key={cle}>
+                          <LigneSurvolInline
+                            actif
+                            texte={detailsSurvolCriteres[cle]}
+                            couleur={C.texteMuted}
+                          >
+                          <TouchableOpacity
+                            onPress={() =>
+                              setCritereScoreOuvert((o) => (o === cle ? null : cle))
+                            }
+                            activeOpacity={0.7}
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: critereScoreOuvert === cle }}
+                            style={styles.scoreDetailLigne}
+                          >
+                            <Text
+                              style={[styles.scoreDetailLabel, { color: C.texteMuted }]}
+                            >
+                              {LIBELLES_CRITERE_SCORE[cle]}
+                            </Text>
+                            <View style={styles.scoreDetailValeurBureau}>
+                              <Text style={[styles.scoreDetailValeur, { color: C.texte }]}>
+                                {scoreSante.details[cle] !== null
+                                  ? `${Math.round(scoreSante.details[cle] as number)}/${POIDS_CRITERE_SCORE[cle]}`
+                                  : "Non disponible"}
+                              </Text>
+                              <Ionicons
+                                name={critereScoreOuvert === cle ? "chevron-up" : "chevron-down"}
+                                size={14}
+                                color={C.texteMuted}
+                              />
+                            </View>
+                          </TouchableOpacity>
+                          </LigneSurvolInline>
+                          {critereScoreOuvert === cle && (
+                            <View
+                              style={[
+                                styles.detailCritereBureau,
+                                { backgroundColor: C.carte, borderTopColor: C.carteBorder },
+                              ]}
+                            >
+                              <Text style={[styles.detailCritereTexte, { color: C.texte }]}>
+                                {DEFINITIONS_CRITERE_SCORE[cle]}
+                              </Text>
+                              <Text
+                                style={[styles.detailCritereChiffre, { color: C.texteMuted }]}
+                              >
+                                {scoreSante.details[cle] !== null
+                                  ? `${Math.round(scoreSante.details[cle] as number)} pts sur ${POIDS_CRITERE_SCORE[cle]} (${Math.round(((scoreSante.details[cle] as number) / POIDS_CRITERE_SCORE[cle]) * 100)} % du maximum de ce critère).`
+                                  : "Pas encore assez de données pour ce critère : ses points sont répartis sur les autres, il ne pénalise jamais ta note."}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                      ) : (
+                        <View key={cle} style={styles.scoreDetailLigne}>
+                          <Text
+                            style={[styles.scoreDetailLabel, { color: C.texteMuted }]}
+                          >
+                            {LIBELLES_CRITERE_SCORE[cle]}
+                          </Text>
+                          <Text style={[styles.scoreDetailValeur, { color: C.texte }]}>
+                            {scoreSante.details[cle] !== null
+                              ? `${Math.round(scoreSante.details[cle] as number)}/${POIDS_CRITERE_SCORE[cle]}`
+                              : "Non disponible"}
+                          </Text>
+                        </View>
+                      ),
+                    )}
                   </View>
 
                   {explicationsScore.length > 0 && (
@@ -6849,11 +7486,11 @@ export default function Analytics() {
                 showsVerticalScrollIndicator
                 indicatorStyle={theme === "sombre" ? "white" : "black"}
                 scrollEventThrottle={16}
-                scrollEnabled
+                scrollEnabled={!estBureauWeb}
                 bounces
                 nestedScrollEnabled
                 keyboardShouldPersistTaps="handled"
-                style={{ flex: 1, width: "100%", display: vueModalStats === "trophees" ? "flex" : "none" }}
+                style={styleOngletBilan(vueModalStats === "trophees")}
                 contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 26, paddingBottom: 60 }}
               >
               {series.map((serie) => {
@@ -7224,11 +7861,11 @@ export default function Analytics() {
                 showsVerticalScrollIndicator
                 indicatorStyle={theme === "sombre" ? "white" : "black"}
                 scrollEventThrottle={16}
-                scrollEnabled
+                scrollEnabled={!estBureauWeb}
                 bounces
                 nestedScrollEnabled
                 keyboardShouldPersistTaps="handled"
-                style={{ flex: 1, width: "100%", display: vueModalStats === "simulateur" ? "flex" : "none" }}
+                style={styleOngletBilan(vueModalStats === "simulateur")}
                 contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 26, paddingBottom: 60 }}
               >
               {(
@@ -7262,6 +7899,12 @@ export default function Analytics() {
                         on modifiait ta capacité d&apos;épargne ?
                       </Text>
                     </View>
+                    {/* Bureau web : bulle au survol (cf. components/BulleSurvol). */}
+                    <BulleSurvol
+                      actif={estBureauWeb}
+                      titre={"Comment fonctionne la simulation ?"}
+                      texte={"Nous simulons l'impact d'un changement de budget sur ton épargne mensuelle. Si tu réduis tes dépenses dans une catégorie, la différence vient s'ajouter à ce que tu mets de côté. Si tu les augmentes, elle est déduite. C'est une projection : les résultats réels dépendent de tes habitudes."}
+                    >
                     <TouchableOpacity
                       onPress={() =>
                         Alert.alert(
@@ -7281,6 +7924,7 @@ export default function Analytics() {
                         color={C.texteMuted}
                       />
                     </TouchableOpacity>
+                    </BulleSurvol>
                   </View>
 
                   {categoriesSimulables.length === 0 ? (
@@ -7605,16 +8249,19 @@ export default function Analytics() {
                               overflow: "hidden",
                             }}
                           >
+                            <MesureLargeur actif={estBureauWeb}>
+                            {(largeurMesuree) => (
                             <GraphiqueLignes
                               donneesReelles={donneesReellesSimulation}
                               donneesPrevisionnelles={donneesPrevisionnellesSimulation}
                               labels={labelsSimulation}
                               couleurs={C}
                               hauteurGraphique={CHART_H_SIMULATEUR}
-                              // Bureau web : largeur de la modale (760 − 2×26
-                              // de padding, arrondi à 680), jamais CHART_W.
-                              largeur={estBureauWeb ? 680 : undefined}
+                              // Bureau web : largeur mesurée (MesureLargeur), jamais CHART_W.
+                              largeur={largeurMesuree}
                             />
+                            )}
+                            </MesureLargeur>
                           </View>
                           <View style={styles.simulateurLegende}>
                             <View style={styles.simulateurLegendeItem}>
@@ -7748,7 +8395,7 @@ export default function Analytics() {
                               pour {formaterMontant(Math.min(manqueParMoisInverse, budgetVariableTotalInverse))}€ au total
                             </Text>
                           )}
-                          {objStore.objectifs.filter((o) => !o.ferme).length === 0 && (
+                          {objStore.objectifs.filter(estObjectifEnCours).length === 0 && (
                             <TouchableOpacity
                               style={[styles.tiroirBouton, { backgroundColor: C.purpleLight, borderColor: C.purple, marginTop: 10 }]}
                               onPress={creerObjectifDepuisSimulationInverse}
@@ -7814,6 +8461,621 @@ export default function Analytics() {
               <View style={{ height: 32 }} />
               </ScrollView>
             )}
+    </>
+  );
+
+  return (
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: C.fondPage },
+        // RÈGLE — iPad : marge horizontale généreuse plutôt que des
+        // tiroirs/graphiques étirés bord à bord sur toute la largeur d'un
+        // iPad — même esprit que styleModaleTablette pour les modales.
+        // Jamais en bureau web : contenu plafonné à 1200px
+        // (ConteneurLargeurBureau) avec ses propres marges (containerBureau).
+        estTablette && !estBureauWeb && { paddingHorizontal: 80 },
+        estBureauWeb && styles.containerBureau,
+      ]}
+    >
+      <ScrollView
+        ref={scrollRef}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={rafraichissementEnCours}
+            onRefresh={gererRafraichissement}
+            tintColor={C.accent}
+          />
+        }
+      >
+        {/* Bureau web : contenu plafonné à 1200px et centré (à l'intérieur
+            du ScrollView, donc sans etirer). Mobile : simple fragment. */}
+        <ConteneurLargeurBureau actif={estBureauWeb}>
+        {/* Bureau web : tailles exactes (en-tête compact), cf. EchelleBureauContext. */}
+        <TaillesExactes>
+        <View
+          style={[
+            styles.header,
+            styles.headerRow,
+            estBureauWeb && [styles.headerBureau, { borderBottomColor: C.carteBorder }],
+          ]}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View>
+              <Text
+                style={[
+                  styles.titre,
+                  estBureauWeb && styles.titreBureau,
+                  { color: C.texte },
+                ]}
+              >
+                Statistiques
+              </Text>
+              <Text
+                style={[
+                  styles.sousTitre,
+                  estBureauWeb && styles.sousTitreBureau,
+                  { color: C.texteMuted },
+                ]}
+              >
+                {MOIS_LABELS_COMPLETS[MOIS_ACTUEL]} {ANNEE_ACTUELLE}
+              </Text>
+            </View>
+            <SwitcherEspacePartage />
+          </View>
+          {/* Bureau web : bouton masqué, "Ton bilan" est affiché en
+              permanence dans le panneau de droite (blocBilanContenu). */}
+          {!estBureauWeb && (
+          <CibleTutoriel
+            id="bilan"
+            onMesure={mesurerCibleTutoriel}
+            cleFocus={cleFocusTutoriel}
+          >
+          <TouchableOpacity
+            style={[
+              styles.btnMenu,
+              { backgroundColor: C.fondSecondaire, borderColor: C.carteBorder },
+            ]}
+            onPress={() => {
+              setModalSeriesVisible(true);
+              setVueModalStats("vista");
+              scrollVistaRef.current?.scrollTo({ y: 0, animated: false });
+            }}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Voir la santé financière et les séries"
+          >
+            <Text style={[styles.btnMenuTexte, { color: C.texte }]}>
+              Ton bilan
+            </Text>
+          </TouchableOpacity>
+          </CibleTutoriel>
+          )}
+          {/* Bureau web : bascule clair/sombre, à droite (2026-11-29). */}
+          {estBureauWeb && <BoutonThemeBureau />}
+        </View>
+        </TaillesExactes>
+
+        <CibleTutoriel
+          id="filtre"
+          onMesure={mesurerCibleTutoriel}
+          cleFocus={cleFocusTutoriel}
+        >
+        <View style={styles.chipRow}>
+          {(["global", "categorie"] as Vue[]).map((v) => (
+            <TouchableOpacity
+              key={v}
+              style={[
+                styles.chip,
+                { backgroundColor: C.fondSecondaire, borderColor: C.carteBorder },
+                vue === v && { backgroundColor: C.purple, borderColor: C.purple },
+              ]}
+              onPress={() => {
+                setVue(v);
+                if (v === "categorie") setTiroirOuvert(true);
+                else {
+                  setTiroirOuvert(false);
+                  setCategoriesSelectionnees([]);
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              <Text
+                style={[
+                  styles.chipTexte,
+                  { color: C.texteMuted },
+                  vue === v && styles.chipTexteActif,
+                ]}
+              >
+                {v === "global"
+                  ? "Global"
+                  : `Par catégorie${categoriesSelectionnees.length > 0 ? ` (${categoriesSelectionnees.length})` : ""}`}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        </CibleTutoriel>
+
+        {vue === "categorie" && (
+          <TouchableOpacity
+            style={[
+              styles.tiroirBouton,
+              { backgroundColor: C.fondSecondaire, borderColor: C.carteBorder },
+            ]}
+            onPress={() => setTiroirOuvert(!titoirOuvert)}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.tiroirBoutonTexte, { color: C.texte }]}>
+              {categoriesSelectionnees.length === 0
+                ? "Sélectionner des catégories"
+                : `${categoriesSelectionnees.length} catégorie${categoriesSelectionnees.length > 1 ? "s" : ""} sélectionnée${categoriesSelectionnees.length > 1 ? "s" : ""}`}
+            </Text>
+            <Text style={[styles.tiroirChevron, { color: C.texteMuted }]}>
+              {titoirOuvert ? "▾" : "▸"}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {vue === "categorie" && titoirOuvert && (
+          <View
+            style={[
+              styles.tiroirContenu,
+              {
+                backgroundColor: theme === "sombre" ? C.carte : "#FAFAFA",
+                borderColor: C.carteBorder,
+              },
+            ]}
+          >
+            {depensesFiltre.length > 0 && (
+              <>
+                <Text style={[styles.tiroirGroupeLabel, { color: C.texteMuted }]}>
+                  DÉPENSES
+                </Text>
+                <View style={styles.tiroirGrille}>
+                  {depensesFiltre.map(renderPastilleCategorie)}
+                </View>
+              </>
+            )}
+            {entreesFiltre.length > 0 && (
+              <>
+                <Text style={[styles.tiroirGroupeLabel, { color: C.texteMuted }]}>
+                  ENTRÉES D&apos;ARGENT
+                </Text>
+                <View style={styles.tiroirGrille}>
+                  {entreesFiltre.map(renderPastilleCategorie)}
+                </View>
+              </>
+            )}
+            {categoriesSelectionnees.length > 0 && (
+              <TouchableOpacity
+                style={styles.tiroirReset}
+                onPress={() => setCategoriesSelectionnees([])}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.tiroirResetTexte, { color: C.texteMuted }]}>
+                  Tout déselectionner
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {/* Seul le tiroir "Évolution dans le temps" recalcule réellement
+            son contenu à partir de categoriesSelectionnees (via
+            enveloppesFiltrees, cf. donneesReelles/donneesPrevisionnelles
+            plus bas) — Répartition/Top dépenses ne filtrent pas par
+            catégorie aujourd'hui, donc ne sont volontairement pas listés
+            ici : l'annoncer serait trompeur tant que ce n'est pas vrai. */}
+        {nomFiltreActif && (
+          <Text style={[styles.filtreImpactTexte, { color: C.texteMuted }]}>
+            Filtre appliqué sur : Évolution dans le temps
+          </Text>
+        )}
+
+        {/* RÈGLE À NE JAMAIS CASSER — REDESIGN DU 2026-09-13 (remplace le
+            Picker natif modal) : rangée de chips, un par valeur de
+            OPTIONS_PERIODE_STATS — chaque chip verrouillé (verrouillePub)
+            affiche une icône cadenas et déclenche la pub au tap au lieu de
+            sélectionner directement ; "prochaine" (pas assez d'historique)
+            reste désactivé (disabled), jamais cliquable. La sélection
+            visible (fond plein) suit `nbMois` (déjà clampé), jamais
+            `nbMoisSelectionne` brut — même RÈGLE que le label déjà en place
+            plus bas pour "Ce qu'il faut retenir", jamais une valeur non
+            réellement affichée montrée comme sélectionnée. */}
+        <CibleTutoriel
+          id="periode"
+          onMesure={mesurerCibleTutoriel}
+          cleFocus={cleFocusTutoriel}
+        >
+          <View style={styles.periodeChipsRow}>
+            {optionsPeriode.map((o) => {
+              const actif = nbMois === o.valeur && !o.verrouillePub;
+              return (
+                <TouchableOpacity
+                  key={o.valeur}
+                  style={[
+                    styles.periodeChip,
+                    {
+                      backgroundColor: C.fondSecondaire,
+                      borderColor: C.carteBorder,
+                    },
+                    actif && { backgroundColor: C.purple, borderColor: C.purple },
+                  ]}
+                  disabled={
+                    !o.disponible ||
+                    (o.verrouillePub && enCoursDeblocagePeriodeStats)
+                  }
+                  onPress={() => {
+                    if (o.verrouillePub) {
+                      declencherPubPeriodeStats();
+                      return;
+                    }
+                    setNbMoisSelectionne(o.valeur);
+                    // RÈGLE : persisté UNIQUEMENT sur un choix explicite de
+                    // l'utilisateur (jamais la valeur calculée par
+                    // periodeParDefautSelonAnciennete) — cf. RÈGLE sur
+                    // l'effet de chargement plus haut, "si l'utilisateur a
+                    // déjà choisi une période, garder son choix".
+                    if (objStore.userId) {
+                      AsyncStorage.setItem(
+                        `${PREFIXE_CLE_PERIODE_STATS}${objStore.userId}`,
+                        String(o.valeur),
+                      ).catch(() => {});
+                    }
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.periodeChipTexte,
+                      {
+                        color: actif
+                          ? "#FFFFFF"
+                          : o.disponible
+                            ? C.texte
+                            : C.texteMuted,
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {/* RÈGLE : suffixe "bientôt" pour une option pas encore
+                        disponible faute d'historique suffisant (o.prochaine)
+                        — sans lui, un chip grisé était indiscernable d'un
+                        bug (revue du 2026-09-13). Même esprit que l'ancien
+                        suffixe "(bientôt disponible)" du Picker retiré,
+                        raccourci pour tenir dans un chip. */}
+                    {o.prochaine ? `${o.label} (bientôt)` : o.label}
+                  </Text>
+                  {/* RÈGLE : le cadenas ne s'affiche que si l'option est
+                      RÉELLEMENT accessible via une pub (o.disponible) —
+                      une option pas encore disponible faute d'historique
+                      suffisant est juste grisée/désactivée, jamais un
+                      cadenas trompeur suggérant qu'une pub suffirait. */}
+                  {o.verrouillePub && o.disponible && (
+                    <Ionicons
+                      name="lock-closed-outline"
+                      size={13}
+                      color={actif ? "#FFFFFF" : C.texteMuted}
+                    />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </CibleTutoriel>
+
+        {pasSuffisammentDonnees && (
+          <View
+            style={[
+              styles.banniereInfo,
+              theme === "sombre"
+                ? {
+                    backgroundColor: C.carte,
+                    borderWidth: 0.5,
+                    borderColor: C.carteBorder,
+                  }
+                : { backgroundColor: C.fond },
+            ]}
+          >
+            <Text
+              style={[
+                styles.banniereInfoTexte,
+                { color: theme === "sombre" ? C.purpleText : C.texte },
+              ]}
+            >
+              {nbMoisAvecDonnees === 1
+                ? `Données disponibles pour 1 mois seulement. Reviens dans ${nbMois - nbMoisAvecDonnees} mois pour une vue complète sur ${nbMois} mois.`
+                : `Données disponibles pour ${nbMoisAvecDonnees} mois sur ${nbMois}. La vue sera complète dans ${nbMois - nbMoisAvecDonnees} mois.`}
+            </Text>
+          </View>
+        )}
+
+        {estBureauWeb ? (
+          <View>
+          {/* RÈGLE À NE JAMAIS CASSER — GRILLE BUREAU WEB (refonte "web" du
+              2026-11-28) : 1) bandeau KPI ; 2) Évolution | Répartition
+              (colonnes égales) ; 3) Par catégorie ; 4) détails Vue
+              d'ensemble | Balance | Ce mois-ci (conservés sous le bandeau,
+              décision de Maëlys — une cellule n'existe que si son bloc
+              s'affiche, mêmes conditions que les blocs) ; 5) "Ton bilan" en
+              carte dans le flux (plus de panneau collant) ; 6) Ce qu'il faut
+              retenir. Tiroirs à plat (cf. TiroirStats). CHART_W suit la
+              ligne 2 (largeurGraphiqueColonneGaucheBureau). */}
+            <BandeauKpiBureau
+              tuiles={[
+                {
+                  cle: "depenses",
+                  libelle: "Dépenses du mois",
+                  accent: ACCENTS_KPI.rouge,
+                  icone: "Receipt",
+                  valeur: `${formaterMontant(
+                    estDansUnEspace && vueActive === "partage"
+                      ? depensesCombinees
+                      : depenseMoisActuel,
+                  )} €`,
+                  detail:
+                    estDansUnEspace && vueActive === "partage"
+                      ? "Vous deux"
+                      : `${depenseMoisActuel - depenseMoisPrec > 0 ? "+" : ""}${formaterMontant(depenseMoisActuel - depenseMoisPrec)} € vs mois dernier`,
+                },
+                // Balance du couple en vue partagée (mêmes conditions que
+                // blocBalancePartagee) ; taux d'épargne sinon (décision de
+                // Maëlys du 2026-11-28).
+                estDansUnEspace &&
+                vueActive === "partage" &&
+                contributionsCommunes.totalCommun > 0
+                  ? {
+                      cle: "balance",
+                      libelle: "Balance",
+                      // Teal à l'équilibre ou si le partenaire te doit,
+                      // rouge si c'est toi qui dois.
+                      accent:
+                        pctEcartBalance >= 5 && balanceMontant < 0
+                          ? ACCENTS_KPI.rouge
+                          : ACCENTS_KPI.teal,
+                      icone: "Scale" as const,
+                      valeur:
+                        pctEcartBalance < 5
+                          ? "Équilibre"
+                          : `${formaterMontant(Math.abs(balanceMontant))} €`,
+                      detail:
+                        pctEcartBalance < 5
+                          ? "Dépenses communes"
+                          : balanceMontant > 0
+                            ? `${membrePartenaire?.prenom || "Ton/ta partenaire"} te doit`
+                            : `Tu dois à ${membrePartenaire?.prenom || "ton/ta partenaire"}`,
+                    }
+                  : {
+                      cle: "taux",
+                      libelle: "Taux d'épargne",
+                      accent: ACCENTS_KPI.violet,
+                      icone: "PiggyBank" as const,
+                      valeur: `${Math.round(tauxEpargne)} %`,
+                      detail: "Épargne / revenus du mois",
+                    },
+                {
+                  cle: "score",
+                  libelle: "Mon score",
+                  accent: ACCENTS_KPI.ambre,
+                  icone: "ActivitySquare",
+                  // → onglet Santé de "Ton bilan", critères du score.
+                  onPress: () => {
+                    changerVueModalStats("sante");
+                    setTimeout(() => defilerVers(refCriteresScore), 150);
+                  },
+                  libelleAccessible: "Mon score — voir le détail des critères",
+                  valeur: `${scoreSante.score}/100`,
+                  detail:
+                    scoreSanteMoisPrecedent !== null
+                      ? `${scoreSante.score - scoreSanteMoisPrecedent.score >= 0 ? "+" : ""}${scoreSante.score - scoreSanteMoisPrecedent.score} vs mois dernier`
+                      : scoreSante.mot,
+                },
+              ]}
+            />
+            {/* Évolution pleine largeur (ses sous-graphiques en paire A, à
+                l'intérieur), Répartition pleine largeur, puis Entrées |
+                Dépenses par catégorie côte à côte, cartes de même hauteur
+                (ligne étirée). Un membre de paire absent = l'autre en pleine
+                largeur (révision du 2026-11-28). */}
+            {/* Filtre de catégorie actif (clic sur un segment) — puce
+                fermable, au-dessus des graphiques (2026-11-29). */}
+            {categorieFiltreGraphique && (
+              <View
+                style={[
+                  styles.puceFiltreGraphique,
+                  {
+                    backgroundColor:
+                      theme === "sombre" ? "rgba(29,158,117,0.15)" : "#DDF0EA",
+                  },
+                ]}
+              >
+                <Text style={[styles.puceFiltreTexte, { color: couleursTexteVista.texte }]}>
+                  Filtré : {categorieFiltreGraphique}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setCategorieFiltreGraphique(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retirer le filtre de catégorie"
+                >
+                  <Text style={[styles.puceFiltreTexte, { color: couleursTexteVista.texte }]}>
+                    ✕
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {blocEvolution}
+            {/* Vue partagée : répartitions, puis Balance | tuiles (cf.
+                plus bas). Vue solo : ordre inchangé. */}
+            {blocRepartition}
+            {/* Vue partagée (2026-11-28) : "Balance partagée" (50 %) |
+                tuiles Vue d'ensemble (50 %), juste sous les répartitions. */}
+            {vuePartageeStats && (
+              <LigneBureau actif>
+                {balancePartageeVisible && (
+                  <CelluleBureau actif>{blocBalancePartagee}</CelluleBureau>
+                )}
+                <CelluleBureau actif>{blocVueEnsemblePartageBureau}</CelluleBureau>
+              </LigneBureau>
+            )}
+            <LigneBureau actif etirer>
+              {blocEntreesCategorieBureau && (
+                <CelluleBureau actif>{blocEntreesCategorieBureau}</CelluleBureau>
+              )}
+              {blocDepensesCategorieBureau && (
+                <CelluleBureau actif>{blocDepensesCategorieBureau}</CelluleBureau>
+              )}
+            </LigneBureau>
+            {/* Pleine largeur (2026-11-28) : Par catégorie, puis les blocs
+                de détail empilés — plus de colonnes à moitié vides. Chaque
+                bloc porte déjà sa propre condition d'affichage. */}
+            {!vuePartageeStats && blocVueEnsemble}
+            {!vuePartageeStats && blocBalancePartagee}
+            {blocCeMois}
+            {/* RÈGLE À NE JAMAIS CASSER — CARTE "TON BILAN" BUREAU WEB :
+                hauteur = contenu de l'onglet actif (cf. RÈGLE "TON BILAN
+                BUREAU WEB EN BLOC COMPLET", styleOngletBilan), jamais une
+                hauteur fixe ni un maxHeight qui rognerait un onglet.
+                Porte la cible tutoriel "bilan" (le bouton du header, sa
+                cible sur mobile, n'existe pas en bureau web — sans elle,
+                le tutoriel Stats ne s'afficherait jamais). */}
+            <CibleTutoriel
+              id="bilan"
+              onMesure={mesurerCibleTutoriel}
+              cleFocus={cleFocusTutoriel}
+            >
+            <View
+              ref={refCarteBilan}
+              style={[
+                styles.carteBilanBureau,
+                {
+                  // Révision du 2026-11-28 (demande explicite) : EXACTEMENT
+                  // le fond (C.carte) et la bordure des autres cartes de la
+                  // page, clair comme sombre — plus aucune teinte.
+                  backgroundColor: C.carte,
+                  borderColor:
+                    theme === "sombre"
+                      ? "rgba(255,255,255,0.08)"
+                      : "rgba(31,61,54,0.08)",
+                },
+              ]}
+            >
+              <View style={styles.contenuBilanBureau}>
+                <View style={[styles.modalHeader, styles.enteteBilanBureau]}>
+                  <View style={{ flex: 1 }}>
+                    <TaillesExactes>
+                      <Text
+                        style={[styles.titreBilanBureau, { color: C.texte }]}
+                      >
+                        Ton bilan
+                      </Text>
+                    </TaillesExactes>
+                    <Text style={[styles.sousTitre, { color: C.texteMuted }]}>
+                      {sousTitreBilan}
+                    </Text>
+                  </View>
+                </View>
+                {blocBilanContenu}
+              </View>
+            </View>
+            </CibleTutoriel>
+            {/* "Ce qu'il faut retenir" | "Ce que Vista a remarqué", 50 %
+                chacun (2026-11-28). Pleine largeur si pas d'analyse. */}
+            <LigneBureau actif>
+              <CelluleBureau actif>{blocRetenir}</CelluleBureau>
+              {lignesVistaRemarque && (
+                <CelluleBureau actif>
+                  <TiroirStats
+                    titre="Ce que Vista a remarqué"
+                    labelTemporel={
+                      moisFluxAffiches.length > 1
+                        ? `${moisFluxAffiches.length} derniers mois`
+                        : LABEL_MOIS_ACTUEL
+                    }
+                  >
+                    {lignesVistaRemarque}
+                  </TiroirStats>
+                </CelluleBureau>
+              )}
+            </LigneBureau>
+          </View>
+        ) : (
+          <>
+            {blocVueEnsemble}
+            {blocBalancePartagee}
+            {blocEvolution}
+            {blocRepartition}
+            {blocParCategorie}
+            {blocCeMois}
+            {blocRetenir}
+          </>
+        )}
+
+        <View style={{ height: 40 }} />
+        </ConteneurLargeurBureau>
+      </ScrollView>
+
+      <Modal
+        visible={modalSeriesVisible}
+        transparent
+        animationType={reduireAnimations ? "none" : "slide"}
+        onRequestClose={() => setModalSeriesVisible(false)}
+      >
+        {/* RÈGLE À NE JAMAIS CASSER — View SIMPLE, PAS TouchableOpacity :
+            un TouchableOpacity ici (même avec un onPress no-op côté carte
+            pour absorber le tap) interfère avec la négociation de geste du
+            ScrollView (symptôme confirmé : scroll peu fluide/qui répond mal
+            malgré un ScrollView par ailleurs correctement configuré). La
+            fermeture au tap sur le fond n'existe donc plus ici — seuls le
+            bouton "Terminé" et onRequestClose (bouton retour Android)
+            ferment la modale désormais, jamais un TouchableOpacity qui
+            enveloppe le contenu scrollable. */}
+        <View
+          style={[
+            styles.modalOverlayTouch,
+            estTablette && styles.modalOverlayTouchTablette,
+          ]}
+        >
+          <View
+            style={[
+              styles.modalCardBadges,
+              { backgroundColor: C.carte, height: HAUTEUR_MODALE_TON_BILAN },
+              // RÈGLE — iPad : "Ton bilan" a droit à une largeur plus
+              // généreuse (760) que les autres modales (600 par défaut,
+              // cf. styleModaleTablette) — 4 onglets riches en graphiques,
+              // pas un simple formulaire. Bureau web (2026-11-28) : 1000,
+              // plafonné à 100% par styleModaleTablette sur web. Hauteur
+              // (HAUTEUR_MODALE_TON_BILAN, 0.88) inchangée.
+              styleModaleTablette(estTablette, estBureauWeb ? 1000 : 760),
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={[styles.modalTitre, { color: C.texte }]}>
+                  Ton bilan
+                </Text>
+                <Text style={[styles.sousTitre, { color: C.texteMuted }]}>
+                  {sousTitreBilan}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setModalSeriesVisible(false)}
+                activeOpacity={0.6}
+              >
+                <Text style={[styles.modalTermine, { color: C.purple }]}>
+                  Terminé
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* RÈGLE À NE JAMAIS CASSER — CONTENU UNIQUE (2026-11-28) : les 4
+                onglets vivent dans blocBilanContenu (défini avant le return),
+                rendu ICI sur mobile/tablette, et dans le panneau de droite
+                en bureau web (où cette modale ne s'ouvre jamais : bouton
+                "Ton bilan" masqué). Jamais les deux montés à la fois
+                (refs de scroll partagées). */}
+            {!estBureauWeb && blocBilanContenu}
 
             {/* RÈGLE À NE JAMAIS CASSER — PAS DE VERROU GLOBAL "TON BILAN"
                 POUR LES INVITÉS : un compte invité a accès en LECTURE aux 4
@@ -8104,6 +9366,20 @@ const POIDS_CRITERE_SCORE: Record<(typeof CRITERES_SCORE)[number], number> = {
   stabilite: 10,
 };
 
+// Détail déplié d'un critère (bureau web, onglet Santé) : même définition
+// que l'InfoBulle "Comment ce score est calculé" — texte d'affichage
+// uniquement, jamais la logique de calcul (utils/score.ts).
+const DEFINITIONS_CRITERE_SCORE: Record<(typeof CRITERES_SCORE)[number], string> = {
+  budget: "Compare tes dépenses réelles au budget total de tes catégories.",
+  regularite:
+    "Mesure la part de tes derniers jours où tu as enregistré au moins une dépense.",
+  epargne: "Reflète ton rythme d'épargne récent.",
+  objectifs:
+    "Ta progression moyenne vers tes objectifs d'épargne en cours — ignoré si tu n'as aucun objectif actif (ses points sont alors répartis sur les autres critères).",
+  stabilite:
+    "Mesure la régularité de tes dépenses totales d'un mois sur l'autre.",
+};
+
 // Note, section C : phrase courte associée à l'évolution d'un critère —
 // jamais le nom brut du critère seul, une vraie narration ("Budget mieux
 // respecté" plutôt que "Maîtrise des dépenses : +8").
@@ -8153,12 +9429,41 @@ const styles = StyleSheet.create({
   // Bureau web uniquement : marges plus larges, pas de barre de statut à
   // dégager (marginTop 60 mobile).
   containerBureau: { paddingHorizontal: 32 },
-  headerBureau: { marginTop: 24 },
+  // Bureau web (2026-11-28, direction "web") : en-tête compact (≤ 56px),
+  // séparé du contenu par une bordure (couleur posée au site d'appel).
+  headerBureau: {
+    marginTop: 8,
+    marginBottom: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    alignItems: "center",
+  },
+  // Bureau web : titre d'en-tête 16px / 600 (tailles exactes).
+  titreBureau: { fontSize: 16, fontWeight: "600", letterSpacing: 0 },
+  sousTitreBureau: { fontSize: 12.5, marginTop: 0 },
   // Bureau web uniquement (cf. RÈGLE "TIROIRS RÉORGANISÉS" — gap et flex
   // repris dans largeurGraphiqueColonneGaucheBureau).
-  bureauDeuxColonnes: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
-  bureauColonneGauche: { flex: 3, minWidth: 0 },
-  bureauColonneDroite: { flex: 2, minWidth: 0 },
+  carteBilanBureau: {
+    borderRadius: 16,
+    borderWidth: 1,
+    // Pas d'overflow hidden (2026-11-28) : rien ne doit rogner le graphique
+    // de flux ni ses libellés en bord.
+    marginBottom: ESPACEMENT_BUREAU,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+  },
+  contenuBilanBureau: {
+    width: "100%",
+    // Padding interne 20 en haut/bas ; sur les côtés, celui du contenu
+    // scrollable partagé (26, contentContainerStyle des 4 onglets).
+    paddingVertical: 20,
+  },
+  enteteBilanBureau: { paddingTop: 0, paddingHorizontal: 26, marginBottom: 12 },
+  // Titre de la section mise en avant : 15px (tailles exactes), en casse
+  // normale "Ton bilan" (plus de majuscules, demande du 2026-11-28).
+  titreBilanBureau: { fontSize: 15, fontWeight: "700" },
   headerRow: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -8273,6 +9578,13 @@ const styles = StyleSheet.create({
     padding: 16,
     marginTop: 12,
   },
+  // Bureau web : la carte grandit avec le graphique (CHART_H_FLUX_BUREAU
+  // + en-tête, sélecteurs et padding), jamais rognée.
+  serieCarteFluxBureau: {
+    paddingTop: 24,
+    paddingBottom: 24,
+    minHeight: CHART_H_FLUX_BUREAU + 96,
+  },
   serieEnTete: {
     flexDirection: "row",
     alignItems: "center",
@@ -8316,6 +9628,19 @@ const styles = StyleSheet.create({
   },
   tabBtnActif: {},
   tabTexte: { fontSize: 13, fontWeight: "600" },
+  // Bureau web (2026-11-28) : grands onglets de "Ton bilan".
+  tabsRowBilanBureau: {
+    padding: 5,
+    borderRadius: 14,
+    marginBottom: 8,
+    minHeight: 52,
+  },
+  tabBtnBilanBureau: {
+    paddingVertical: 12,
+    borderRadius: 11,
+    justifyContent: "center",
+  },
+  tabTexteBilanBureau: { fontSize: 15, fontWeight: "700" },
   sousSectionTitreGroupe: {
     fontSize: 12,
     fontWeight: "700",
@@ -8368,6 +9693,18 @@ const styles = StyleSheet.create({
   },
   scoreDetailLabel: { fontSize: 13 },
   scoreDetailValeur: { fontSize: 13, fontWeight: "700" },
+  // Bureau web (2026-11-28) : critère cliquable + détail déplié.
+  scoreDetailValeurBureau: { flexDirection: "row", alignItems: "center", gap: 6 },
+  detailCritereBureau: {
+    padding: 12,
+    borderTopWidth: 1,
+    borderRadius: 8,
+    marginTop: 4,
+    marginBottom: 6,
+    gap: 4,
+  },
+  detailCritereTexte: { fontSize: 13, lineHeight: 18 },
+  detailCritereChiffre: { fontSize: 12, fontWeight: "600" },
   scorePartageIndispo: { fontSize: 13, fontStyle: "italic" },
   scorePartageNote: { fontSize: 11, marginTop: 12, lineHeight: 16 },
   scoreExplicationsBloc: { marginTop: 16 },
@@ -8557,7 +9894,7 @@ const styles = StyleSheet.create({
   },
   simulateurLegendeItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   simulateurLegendePastille: { width: 10, height: 10, borderRadius: 5 },
-  simulateurLegendeTexte: { fontSize: 12, fontWeight: "500" },
+  simulateurLegendeTexte: { fontSize: 12, fontWeight: "600" },
   periodeSimulationRow: { flexDirection: "row", gap: 6, marginTop: 10, flexWrap: "wrap" },
   simulateurSousSection: { borderTopWidth: 0.5, marginTop: 20, paddingTop: 16 },
   scenarioCarte: {
@@ -8575,6 +9912,12 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   btnAdopterScenarioTexte: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  // Bureau web (2026-11-28) : vue partagée, balance compacte.
+  btnRemboursementBureau: {
+    alignSelf: "flex-start",
+    width: "32%",
+    paddingHorizontal: 6,
+  },
   trophesGrille: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tropheeCarte: {
     width: "47%",
@@ -8624,6 +9967,30 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   kpiGrid: { flexDirection: "row", gap: 10 },
+  // Bureau web (2026-11-28) : tuiles Vue d'ensemble compactes.
+  kpiFusionneCardBureau: { padding: 12, borderRadius: 12 },
+  tauxEpargneBande: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 0.5,
+  },
+  tauxEpargneLibelle: { marginBottom: 0, width: 120 },
+  tauxEpargneCentre: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minWidth: 0,
+  },
+  tauxEpargneValeur: { fontSize: 16, fontWeight: "700", minWidth: 44 },
+  tauxEpargnePiste: { flex: 1, height: 6, borderRadius: 3, overflow: "hidden" },
+  tauxEpargneRemplissage: { height: "100%", borderRadius: 3 },
+  tauxEpargneContexte: { flexShrink: 1, textAlign: "right" },
   kpiCard: { flex: 1, borderRadius: 16, padding: 14 },
   kpiFusionneRow: { flexDirection: "row", gap: 10, marginBottom: 10 },
   kpiFusionneCard: {
@@ -8680,13 +10047,48 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: "#F0EEF8",
   },
+  // Bureau web (2026-11-28) : padding minimal autour du graphique (8px sur
+  // les côtés, 16px haut/bas) — la largeur mesurée (MesureLargeur) en
+  // tient compte automatiquement.
+  chartCardBureau: { paddingHorizontal: 8, paddingVertical: 16 },
+  // Cartes côte à côte de même hauteur : la ligne est étirée (LigneBureau
+  // etirer), chaque carte flex: 1, AUCUNE hauteur fixe (2026-11-28).
+  // paddingTop 8 : ~8-12px entre le titre et la zone de tracé.
+  chartCardPaireBureau: { flex: 1, paddingTop: 8 },
+  // Puce du filtre de catégorie partagé (bureau web, 2026-11-29).
+  puceFiltreGraphique: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 8,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    marginBottom: 12,
+  },
+  puceFiltreTexte: { fontSize: 12, fontWeight: "600" },
+  // Jauges de Répartition : même hauteur que leurs voisines de ligne.
+  carteEtireeBureau: { flex: 1 },
+  // En-têtes de la paire Évolution : même hauteur minimale, les graphiques
+  // et légendes démarrent au même niveau dans les 2 cartes.
+  // Appliqué EN DERNIER dans le tableau de style (après les marges inline)
+  // — correctif du 2026-11-28 : l'en-tête "vs prévu" gardait marginTop 20
+  // (+8 sur son texte), décalant son graphique de 28px. Hauteur naturelle
+  // (plus de minHeight), simple paddingBottom de 8 avant le graphique.
+  titrePaireBureau: {
+    marginTop: 0,
+    marginBottom: 0,
+    paddingBottom: 8,
+    alignItems: "flex-start",
+  },
+  cibleEtireeBureau: { flex: 1 },
   // RÈGLE À NE JAMAIS CASSER : flexWrap obligatoire — sans lui, une légende
   // avec beaucoup de catégories déborde du cadre sur une seule ligne au
   // lieu de passer automatiquement à la ligne suivante (bug confirmé).
   legendeRow: { flexDirection: "row", flexWrap: "wrap", gap: 14, rowGap: 8, marginTop: 12 },
   legendeItem: { flexDirection: "row", alignItems: "center", gap: 5 },
   legendeDot: { width: 9, height: 9, borderRadius: 2 },
-  legendeTexte: { fontSize: 11, color: "#999", fontWeight: "500" },
+  legendeTexte: { fontSize: 11, color: "#999", fontWeight: "600" },
   evolutionTapZones: { position: "absolute", top: 0, left: 0 },
   evolutionTapZone: { position: "absolute", top: 0, width: 32 },
   evolutionInfoPanel: {
@@ -8713,7 +10115,7 @@ const styles = StyleSheet.create({
   jaugeLegendeItem: { flexDirection: "row", alignItems: "center", gap: 8 },
   jaugeDot: { width: 9, height: 9, borderRadius: 5 },
   jaugeNom: { flex: 1, fontSize: 14, fontWeight: "600" },
-  jaugePct: { fontSize: 13, fontWeight: "500" },
+  jaugePct: { fontSize: 13, fontWeight: "600" },
   // Légende du donut couple (GraphiqueDonutCouple) — dédiée, JAMAIS
   // jaugeLegende* ci-dessus (réutilisée telle quelle par JaugeRepartition
   // ailleurs) : nom et montant/pourcentage sur deux lignes, police plus
@@ -8724,7 +10126,7 @@ const styles = StyleSheet.create({
   coupleLegendeHautRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   coupleDot: { width: 10, height: 10, borderRadius: 5 },
   coupleNom: { flex: 1, fontSize: 16, fontWeight: "700" },
-  couplePct: { fontSize: 14, fontWeight: "500", marginLeft: 18 },
+  couplePct: { fontSize: 14, fontWeight: "600", marginLeft: 18 },
   // Graphique 3 "Répartition par personne" (refonte du 2026-09-06) — une
   // ligne par catégorie, plus d'espace vertical assumé (demande explicite).
   repartitionCategorieListe: { gap: 18 },
@@ -8797,6 +10199,23 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   compareTitle: { fontSize: 15, fontWeight: "700", color: "#1A1A1A" },
+  // Variations mensuelles compactes (2026-11-28) : tableau dense 2 colonnes.
+  compareCardCompact: { padding: 12 },
+  variationsColonnes: { flexDirection: "row", gap: 16 },
+  variationsColonnesEmpilees: { flexDirection: "column", gap: 10 },
+  variationsColonne: { flex: 1, minWidth: 0, gap: 4 },
+  variationsTitre: {
+    fontSize: 11,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  variationsLigne: { flexDirection: "row", alignItems: "center", gap: 6 },
+  variationsDot: { width: 7, height: 7, borderRadius: 4 },
+  variationsNom: { flex: 1, fontSize: 13 },
+  variationsValeur: { fontSize: 12, fontWeight: "700" },
+  variationsVide: { fontSize: 12, fontStyle: "italic" },
   compareDelta: { fontSize: 13, fontWeight: "700" },
   depensePrevuDelta: { fontSize: 12, fontWeight: "600", marginTop: 2 },
   toggleModeTexte: { fontSize: 12, fontWeight: "700" },
@@ -8886,5 +10305,10 @@ const styles = StyleSheet.create({
   },
   objectifStatMontant: { fontSize: 12, fontWeight: "600" },
   objectifStatDelta: { fontSize: 11, fontWeight: "700" },
+  // Bureau web (2026-11-28) : carte objectif compacte (grille 2 colonnes).
+  objectifStatItemBureau: { padding: 12, marginBottom: 0, borderRadius: 12 },
+  objectifStatHeaderBureau: { marginBottom: 6 },
+  cbarTrackObjectifBureau: { flex: 0, height: 8 },
+  objectifStatFooterBureau: { marginTop: 6 },
 });
 

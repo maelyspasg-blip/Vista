@@ -4,6 +4,7 @@ import { Alert, StyleSheet, TouchableOpacity } from "react-native";
 import { useEspacePartage } from "./EspacePartageContext";
 import { useObjectifs } from "./store";
 import { useTheme } from "./ThemeContext";
+import { useEstBureauWeb } from "./useTablette";
 
 // RÈGLE À NE JAMAIS CASSER — POINT D'ENTRÉE UNIQUE POUR CHANGER vueActive,
 // UTILISÉ SUR LES 4 PAGES PRINCIPALES : décision du 2026-09-04, qui REVIENT
@@ -22,6 +23,8 @@ export function SwitcherEspacePartage() {
   const { estDansUnEspace, vueActive, setVueActive } = useEspacePartage();
   const { couleurs: C } = useTheme();
   const objStore = useObjectifs();
+  // Bureau web (2026-11-28) : bouton d'en-tête compact, 30px. Mobile : 36.
+  const estBureauWeb = useEstBureauWeb();
 
   if (!estDansUnEspace) return null;
 
@@ -63,6 +66,7 @@ export function SwitcherEspacePartage() {
     <TouchableOpacity
       style={[
         styles.bouton,
+        estBureauWeb && styles.boutonBureau,
         { backgroundColor: enPartage ? "#1D9E75" : C.iconeBoutonFond },
       ]}
       onPress={basculer}
@@ -74,7 +78,7 @@ export function SwitcherEspacePartage() {
     >
       <Ionicons
         name={enPartage ? "people-outline" : "person-outline"}
-        size={18}
+        size={estBureauWeb ? 15 : 18}
         color={enPartage ? "#FFFFFF" : C.iconeBouton}
       />
     </TouchableOpacity>
@@ -89,4 +93,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  boutonBureau: { width: 30, height: 30, borderRadius: 15 },
 });

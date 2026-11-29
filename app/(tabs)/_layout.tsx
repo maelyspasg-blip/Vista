@@ -11,6 +11,7 @@ import { AppState, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilite } from "../AccessibiliteContext";
 import { EspaceDissousBanner } from "../EspaceDissousBanner";
+import { EchelleBureauProvider } from "../EchelleBureauContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { GuestBanner } from "../GuestBanner";
 import { PagerSwipeProvider, usePagerSwipe } from "../PagerSwipeContext";
@@ -111,6 +112,8 @@ function TabsNavigator() {
 
 export default function TabLayout() {
   const objStore = useObjectifs();
+  // Bureau web : typographie réduite des 4 onglets (EchelleBureauProvider).
+  const estBureauWeb = useEstBureauWeb();
   const { rafraichirEspace } = useEspacePartage();
 
   useEffect(() => {
@@ -195,7 +198,9 @@ export default function TabLayout() {
         <EspaceDissousBanner />
         <RecurrenceSuggestionBanner />
         <SynchronisationBanner />
-        <TabsNavigator />
+        <EchelleBureauProvider actif={estBureauWeb}>
+          <TabsNavigator />
+        </EchelleBureauProvider>
       </View>
     </PagerSwipeProvider>
   );

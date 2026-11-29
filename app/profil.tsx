@@ -75,7 +75,12 @@ import { SyncErrorBanner } from "./SyncErrorBanner";
 import { TailleTexte, useAccessibilite } from "./AccessibiliteContext";
 import { reinitialiserEtatUtilisateur, useObjectifs } from "./store";
 import { usePremium } from "./PremiumContext";
-import { styleModaleTablette, useEstTablette } from "./useTablette";
+import {
+  styleModaleTablette,
+  useEstBureauWeb,
+  useEstTablette,
+} from "./useTablette";
+import { ConteneurLargeurBureau } from "../components/ConteneurLargeurBureau";
 import {
   estComptePremium,
   estEspacePartageActif,
@@ -189,6 +194,7 @@ const MESSAGE_DEJA_DANS_UN_ESPACE =
 export default function Profil() {
   const router = useRouter();
   const estTablette = useEstTablette();
+  const estBureauWeb = useEstBureauWeb();
   const insets = useSafeAreaInsets();
   const { theme, couleurs: C, toggleTheme } = useTheme();
   const {
@@ -1182,33 +1188,13 @@ export default function Profil() {
     );
   };
 
-  return (
-    <View style={[styles.container, { backgroundColor: C.fondPage }]}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          activeOpacity={0.7}
-          style={[styles.btnRetour, { backgroundColor: C.iconeBoutonFond }]}
-          accessibilityRole="button"
-          accessibilityLabel="Retour"
-        >
-          <Ionicons name="arrow-back" size={20} color={C.iconeBouton} />
-        </TouchableOpacity>
-        <Text style={[styles.titre, { color: C.texte }]}>Profil</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
-      <GuestBanner />
-      <SyncErrorBanner />
-
-      <ScrollView
-        ref={scrollProfilRef}
-        onScroll={gererScrollProfil}
-        scrollEventThrottle={16}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}
-        keyboardShouldPersistTaps="handled"
-      >
+  // RÈGLE À NE JAMAIS CASSER — BUREAU WEB (2026-11-28) : chaque section
+  // est un bloc JSX nommé, rendu dans l'ORDRE D'ORIGINE sur mobile (arbre
+  // strictement inchangé) et réparti en 2 colonnes en bureau web
+  // (compte/forfait à gauche, réglages/légal/déconnexion à droite).
+  // Jamais dupliquer une section : un seul bloc, deux dispositions.
+  const blocInformations = (
+    <>
         <CibleTutoriel
           id="profil_infos"
           onMesure={mesurerCibleProfil}
@@ -1362,7 +1348,10 @@ export default function Profil() {
         </View>
 
         </CibleTutoriel>
-
+    </>
+  );
+  const blocParametres = (
+    <>
         <CibleTutoriel
           id="profil_parametres"
           onMesure={mesurerCibleProfil}
@@ -1566,7 +1555,10 @@ export default function Profil() {
         </View>
 
         </CibleTutoriel>
-
+    </>
+  );
+  const blocEspacePartage = (
+    <>
         {/* RÈGLE À NE JAMAIS CASSER — FONDATIONS ESPACE PARTAGÉ : cf.
             utils/premium.ts::ESPACE_PARTAGE_ACTIF (passé à `true` le
             2026-09-18, demande explicite — visible désormais pour TOUS
@@ -1778,7 +1770,10 @@ export default function Profil() {
             )}
           </CibleTutoriel>
         )}
-
+    </>
+  );
+  const blocDonnees = (
+    <>
         <Text style={[styles.sectionLabel, { color: C.texteMuted }]}>
           DONNÉES
         </Text>
@@ -1901,7 +1896,10 @@ export default function Profil() {
             </View>
           </>
         )}
-
+    </>
+  );
+  const blocLegal = (
+    <>
         <CibleTutoriel
           id="profil_legal"
           onMesure={mesurerCibleProfil}
@@ -1965,7 +1963,10 @@ export default function Profil() {
         </View>
 
         </CibleTutoriel>
-
+    </>
+  );
+  const blocPremium = (
+    <>
         {/* RÈGLE À NE JAMAIS CASSER : visible uniquement pour les comptes
             non-premium (jamais affiché à quelqu'un qui a déjà accès à
             tout) — `premium` respecte déjà simulerNonPremium, donc un admin
@@ -2020,7 +2021,10 @@ export default function Profil() {
             </View>
           </View>
         )}
-
+    </>
+  );
+  const blocCompte = (
+    <>
         <Text style={[styles.sectionLabel, { color: C.texteMuted }]}>
           COMPTE
         </Text>
@@ -2115,6 +2119,71 @@ export default function Profil() {
             )}
           </TouchableOpacity>
         </View>
+    </>
+  );
+
+  return (
+    <View
+      style={[
+        styles.container,
+        estBureauWeb && styles.containerBureau,
+        { backgroundColor: C.fondPage },
+      ]}
+    >
+      <ConteneurLargeurBureau actif={estBureauWeb}>
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          activeOpacity={0.7}
+          style={[styles.btnRetour, { backgroundColor: C.iconeBoutonFond }]}
+          accessibilityRole="button"
+          accessibilityLabel="Retour"
+        >
+          <Ionicons name="arrow-back" size={20} color={C.iconeBouton} />
+        </TouchableOpacity>
+        <Text style={[styles.titre, { color: C.texte }]}>Profil</Text>
+        <View style={{ width: 36 }} />
+      </View>
+      </ConteneurLargeurBureau>
+
+      <GuestBanner />
+      <SyncErrorBanner />
+
+      <ScrollView
+        ref={scrollProfilRef}
+        onScroll={gererScrollProfil}
+        scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ConteneurLargeurBureau actif={estBureauWeb}>
+        {estBureauWeb ? (
+          <View style={styles.colonnesBureau}>
+            <View style={styles.colonneBureau}>
+              {blocInformations}
+              {blocPremium}
+              {blocEspacePartage}
+              {blocDonnees}
+            </View>
+            <View style={styles.colonneBureau}>
+              {blocParametres}
+              {blocLegal}
+              {blocCompte}
+            </View>
+          </View>
+        ) : (
+          <>
+            {blocInformations}
+            {blocParametres}
+            {blocEspacePartage}
+            {blocDonnees}
+            {blocLegal}
+            {blocPremium}
+            {blocCompte}
+          </>
+        )}
+        </ConteneurLargeurBureau>
       </ScrollView>
 
       <Modal
@@ -2927,6 +2996,10 @@ export default function Profil() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingTop: 60 },
+  // Bureau web uniquement : pas d'encoche/barre d'état à éviter.
+  containerBureau: { paddingTop: 24 },
+  colonnesBureau: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
+  colonneBureau: { flex: 1, minWidth: 0 },
   header: {
     flexDirection: "row",
     alignItems: "center",

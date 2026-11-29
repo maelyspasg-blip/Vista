@@ -2,6 +2,27 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
 import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
+import {
+  calculerScoreSante,
+  LIBELLES_CRITERES_SCORE,
+  POIDS_CRITERES_SCORE,
+} from "../../utils/score";
+import { estObjectifEnCours } from "../../utils/objectifsEnCours";
+import {
+  CLE_AUTRE,
+  COULEUR_AUTRE,
+  regrouperTopCategories,
+} from "../../utils/regroupementCategories";
+import { ACCENTS_KPI, BandeauKpiBureau } from "../../components/BandeauKpiBureau";
+import { deposerCibleDefilement } from "../../utils/cibleDefilement";
+import { useIconesEnveloppes } from "../../components/IconeEnveloppe";
+import {
+  EnTetePilule,
+  ModaleChoixIcone,
+  PiluleEnveloppe,
+} from "../../components/PiluleEnveloppe";
+import { BulleSurvol } from "../../components/BulleSurvol";
+import { ColonnesPartageBureau } from "../../components/ColonnesPartageBureau";
 import { getInitiales } from "../../utils/initiales";
 import {
   calculerResteEstimeArchive,
@@ -38,7 +59,11 @@ import {
   Switch,
   TouchableOpacity,
   View,
+  ViewProps,
 } from "react-native";
+import { indexSegmentDonut, TRANSITION_SEGMENT_DONUT } from "../../utils/survolDonut";
+import { projectionObjectif } from "../../utils/projectionObjectif";
+import { LigneSurvolInline } from "../../components/LigneSurvolInline";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Calendar } from "react-native-calendars";
 import Svg, { Circle } from "react-native-svg";
@@ -76,11 +101,18 @@ import { usePremium } from "../PremiumContext";
 import { useGuest } from "../GuestContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
+import {
+  styleSeparateurSectionBureau,
+  SurvolBureau,
+} from "../../components/SurvolBureau";
 import { bloquerSiInvite } from "../guestGate";
 import { contenuLibreSansPub, estComptePremium } from "../../utils/premium";
 import { COULEURS, useTheme } from "../ThemeContext";
 import { InfoBulle } from "../InfoBulle";
 import { Text } from "../Texte";
+import { useCouleursTexteVista } from "../couleursTexteVista";
+import { TaillesExactes } from "../EchelleBureauContext";
 import { TextInput } from "../TexteInput";
 import { useAccessibilite } from "../AccessibiliteContext";
 import { AlerteBudgetBanner } from "../AlerteBudgetBanner";
@@ -268,13 +300,18 @@ function DonutChart({
   data,
   couleurs: C,
   taille = 140,
+  survolBureau = false,
 }: {
-  data: { couleur: string; valeur: number }[];
+  data: { couleur: string; valeur: number; nom?: string }[];
   couleurs: typeof COULEURS.clair;
   // 140 partout (valeur historique) ; 200 en bureau web uniquement.
   // Rayon et épaisseur gardent les proportions d'origine (55 et 20 pour 140).
   taille?: number;
+  // Bureau web (2026-11-29) : segment survolé épaissi, autres à 50 %,
+  // centre = nom / montant / % du segment (utils/survolDonut.ts).
+  survolBureau?: boolean;
 }) {
+  const [segmentSurvole, setSegmentSurvole] = useState<number | null>(null);
   const total = data.reduce((acc, d) => acc + d.valeur, 0);
   const rayon = (taille * 55) / 140;
   const epaisseur = (taille * 20) / 140;
@@ -324,6 +361,8 @@ function DonutChart({
     const dashOffset = circonference * (1 - cumuls[i]);
     return { ...d, dashArray, dashOffset, key: i };
   });
+  const survole =
+    survolBureau && segmentSurvole !== null ? segments[segmentSurvole] ?? null : null;
 
   return (
     <View
@@ -333,6 +372,22 @@ function DonutChart({
         alignItems: "center",
         justifyContent: "center",
       }}
+      {...(survolBureau
+        ? ({
+            onMouseMove: (e: { nativeEvent: MouseEvent; currentTarget: unknown }) =>
+              setSegmentSurvole(
+                indexSegmentDonut(
+                  e,
+                  taille,
+                  rayon,
+                  epaisseur,
+                  cumuls,
+                  donnees.map((d) => d.valeur / total),
+                ),
+              ),
+            onMouseLeave: () => setSegmentSurvole(null),
+          } as unknown as ViewProps)
+        : {})}
     >
       <Svg width={taille} height={taille}>
         {segments.map((seg) => (
@@ -342,20 +397,44 @@ function DonutChart({
             cy={centre}
             r={rayon}
             stroke={seg.couleur}
-            strokeWidth={epaisseur}
+            strokeWidth={survole && survole.key === seg.key ? epaisseur * 1.25 : epaisseur}
+            strokeOpacity={survole && survole.key !== seg.key ? 0.5 : 1}
             strokeDasharray={`${seg.dashArray} ${circonference - seg.dashArray}`}
             strokeDashoffset={seg.dashOffset}
             fill="none"
             strokeLinecap="butt"
             transform={`rotate(-90 ${centre} ${centre})`}
+            {...(survolBureau ? ({ style: TRANSITION_SEGMENT_DONUT } as object) : {})}
           />
         ))}
       </Svg>
-      <View style={{ position: "absolute", alignItems: "center" }}>
-        <Text style={{ fontSize: 19, fontWeight: "700", color: C.texte }}>
-          {formaterMontant(total)} €
-        </Text>
-        <Text style={{ fontSize: 11, color: C.texteMuted }}>dépensé</Text>
+      <View
+        pointerEvents="none"
+        style={{ position: "absolute", alignItems: "center", maxWidth: rayon * 1.5 }}
+      >
+        {survole ? (
+          <>
+            <Text
+              style={{ fontSize: 13, fontWeight: "600", color: C.texte }}
+              numberOfLines={1}
+            >
+              {survole.nom ?? ""}
+            </Text>
+            <Text style={{ fontSize: 20, fontWeight: "800", color: survole.couleur }}>
+              {formaterMontant(survole.valeur)} €
+            </Text>
+            <Text style={{ fontSize: 12, color: C.texteMuted }}>
+              {Math.round((survole.valeur / total) * 100)} %
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={{ fontSize: 19, fontWeight: "700", color: C.texte }}>
+              {formaterMontant(total)} €
+            </Text>
+            <Text style={{ fontSize: 11, color: C.texteMuted }}>dépensé</Text>
+          </>
+        )}
       </View>
     </View>
   );
@@ -383,6 +462,7 @@ function SectionCollapsable({
 }) {
   const { couleurs: C } = useTheme();
   const { reduireAnimations } = useAccessibilite();
+  const estBureauWeb = useEstBureauWeb();
   const [ouvert, setOuvert] = useState(ouvertParDefaut);
 
   useEffect(() => {
@@ -422,7 +502,10 @@ function SectionCollapsable({
   return (
     <>
       <TouchableOpacity
-        style={styles.sectionCollapsableHeader}
+        style={[
+          styles.sectionCollapsableHeader,
+          styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+        ]}
         onPress={basculer}
         activeOpacity={0.7}
         accessibilityRole="button"
@@ -430,7 +513,7 @@ function SectionCollapsable({
         hitSlop={{ top: 8, bottom: 8 }}
       >
         <Text
-          style={[styles.sectionTitle, { color: C.texteMuted, marginBottom: 0 }]}
+          style={[styles.sectionTitle, estBureauWeb && styles.sectionTitleBureau, { color: C.texteMuted, marginBottom: 0 }]}
         >
           {titre}
         </Text>
@@ -456,6 +539,8 @@ export default function Dashboard() {
   const objStore = useObjectifs();
   const estTablette = useEstTablette();
   const estBureauWeb = useEstBureauWeb();
+  // Textes "Vista" lisibles dans les 2 thèmes (2026-11-29).
+  const couleursTexteVista = useCouleursTexteVista();
   // Grille 2 colonnes : iPad ET bureau web (décision du 2026-11-27 — la
   // colonne de contenu du bureau web est désormais fluide, plafonnée à
   // 1200px, plus la colonne fixe de 480px qui imposait l'inverse ; cf.
@@ -989,6 +1074,54 @@ export default function Dashboard() {
     : null;
   const deltaReste =
     resteHeroPrecedent !== null ? resteEstimeHero - resteHeroPrecedent : null;
+  // Bureau web uniquement : tuile "Score" du bandeau KPI — même fonction et
+  // mêmes entrées que "Mon score" de Statistiques (utils/score.ts), jamais
+  // une formule propre à Aperçu. Non calculé sur mobile.
+  // Bureau web (2026-11-29) : pulsation de la barre du hero (tuile "Reste
+  // estimé" cliquée) — animation pure, aucune donnée modifiée.
+  // useState (pas useRef) : valeur lue pendant le rendu (règle react-hooks/refs).
+  const [pulsationBarreHero] = useState(() => new Animated.Value(1));
+  const pulserBarreHero = () => {
+    Animated.sequence([
+      Animated.timing(pulsationBarreHero, { toValue: 0.35, duration: 160, useNativeDriver: false }),
+      Animated.timing(pulsationBarreHero, { toValue: 1, duration: 160, useNativeDriver: false }),
+      Animated.timing(pulsationBarreHero, { toValue: 0.35, duration: 160, useNativeDriver: false }),
+      Animated.timing(pulsationBarreHero, { toValue: 1, duration: 200, useNativeDriver: false }),
+    ]).start();
+  };
+  const scoreSanteBureau = estBureauWeb
+    ? calculerScoreSante({
+        enveloppes: objStore.enveloppes,
+        epargneMois: objStore.epargneMois,
+        historiquesMois: objStore.historiquesMois,
+        seuilEpargneConstante: objStore.seuilEpargneConstante,
+        objectifs: objStore.objectifs,
+        transactions: objStore.transactions,
+        historiquePaiements: objStore.historiquePaiements,
+      })
+    : null;
+  // Bureau web (2026-11-29) : résumé du score à côté de la tuile "Mon
+  // score" — critère le plus fort (vert) et le plus faible (orange ≥ 50 %
+  // de son maximum, rouge en dessous), tirés de la décomposition DÉJÀ
+  // calculée (scoreSanteBureau.details). Un critère indisponible (null) est
+  // ignoré. Affichage uniquement.
+  const resumeScoreBureau = (() => {
+    if (!scoreSanteBureau) return null;
+    const criteres = (Object.keys(POIDS_CRITERES_SCORE) as (keyof typeof POIDS_CRITERES_SCORE)[])
+      .map((cle) => {
+        const points = scoreSanteBureau.details[cle];
+        const max = POIDS_CRITERES_SCORE[cle];
+        return points === null || max <= 0
+          ? null
+          : { cle, libelle: LIBELLES_CRITERES_SCORE[cle], points: Math.round(points), max, ratio: points / max };
+      })
+      .filter((c): c is NonNullable<typeof c> => c !== null)
+      .sort((a, b) => b.ratio - a.ratio);
+    if (criteres.length === 0) return null;
+    const fort = criteres[0];
+    const faible = criteres.length > 1 ? criteres[criteres.length - 1] : null;
+    return { fort, faible };
+  })();
   // Comparaison en % en plus du delta en €, togglable au clic (voir hero
   // "Reste estimé" ci-dessous) — au niveau du mois complet comme le delta,
   // jamais "au même jour" puisque resteEstime est une projection de fin de
@@ -997,6 +1130,30 @@ export default function Dashboard() {
     deltaReste !== null && resteHeroPrecedent !== null && resteHeroPrecedent !== 0
       ? (deltaReste / Math.abs(resteHeroPrecedent)) * 100
       : null;
+  // Bureau web (2026-11-29) : infobulles des tuiles KPI — 3 lignes tirées
+  // des MÊMES variables que les tuiles (aucune formule parallèle).
+  // Taux de consommation = déjà dépensé / revenus déjà reçus ce mois.
+  const signeMontant = (v: number) => `${v > 0 ? "+" : ""}${formaterMontant(v)} €`;
+  const infobulleResteBureau = [
+    `Projection fin de mois : ${formaterMontant(resteEstimeHero)} €`,
+    recuCeMoisHero > 0
+      ? `Taux de consommation : ${Math.round((totalDepenseEnveloppes / recuCeMoisHero) * 100)} % des revenus reçus`
+      : "Taux de consommation : aucun revenu reçu ce mois",
+    deltaReste !== null
+      ? `vs mois dernier : ${signeMontant(deltaReste)}${pctDeltaReste !== null ? ` (${pctDeltaReste > 0 ? "+" : ""}${Math.round(pctDeltaReste)} %)` : ""}`
+      : "vs mois dernier : aucun mois archivé",
+  ];
+  const infobulleScoreBureau = scoreSanteBureau
+    ? [
+        `Score : ${scoreSanteBureau.score}/100`,
+        resumeScoreBureau
+          ? `Meilleur critère : ${resumeScoreBureau.fort.libelle} (${resumeScoreBureau.fort.points}/${resumeScoreBureau.fort.max})`
+          : "Meilleur critère : —",
+        resumeScoreBureau?.faible
+          ? `Critère le plus faible : ${resumeScoreBureau.faible.libelle} (${resumeScoreBureau.faible.points}/${resumeScoreBureau.faible.max})`
+          : "Critère le plus faible : —",
+      ]
+    : undefined;
   // Titre fixe (demande du 2026-10-10 : "toujours, sans exception") — un
   // dépassement s'affiche en chiffre NÉGATIF sous ce même titre.
   const heroResteLabel = "RESTE ESTIMÉ FIN DE MOIS";
@@ -1024,6 +1181,34 @@ export default function Dashboard() {
   };
 
   const objectifsActifs = objStore.objectifs.filter((o) => !o.ferme);
+  // Bureau web (2026-11-29) : icônes des cartes "pilule" (même mécanisme
+  // que Budget, cf. components/IconeEnveloppe.tsx) — choix manuel local
+  // (AsyncStorage), sinon auto-détection par le nom.
+  const { iconePour, choisirIcone } = useIconesEnveloppes([
+    ...objStore.enveloppes.map((e) => e.id),
+    ...categoriesFusionnees.map((e) => e.id),
+  ]);
+  const [iconeEnEdition, setIconeEnEdition] = useState<{
+    id: string;
+    nom: string;
+    couleur: string;
+  } | null>(null);
+  // Affichage (2026-11-28) : objectifs atteints masqués (cf. RÈGLE dans
+  // utils/objectifsEnCours.ts) — objectifsActifs reste la liste de gestion
+  // "TES OBJECTIFS" (modifier/clôturer un objectif atteint).
+  const objectifsEnCours = objStore.objectifs.filter(estObjectifEnCours);
+  // Bureau web (2026-11-29) : projection d'un objectif révélée au survol
+  // (utils/projectionObjectif.ts) — teal en route/atteint, ambre en retard.
+  const survolObjectif = (id: string) => {
+    const o = objStore.objectifs.find((x) => x.id === id);
+    const p = o ? projectionObjectif(o, objStore.historiquesMois, maintenant, formaterMontant) : null;
+    if (!p) return null;
+    return {
+      texte: p.texte,
+      couleur:
+        p.etat === "en-retard" ? "#D47C3A" : p.etat === "inconnu" ? C.texteMuted : "#1D9E75",
+    };
+  };
   const objectifsClotures = objStore.objectifs.filter((o) => o.ferme);
   // Versements du mois de TOUS les objectifs, clôturés compris (revue du
   // 2026-10-10) : leurs versements du mois sont dans epargneMois — les
@@ -1928,20 +2113,25 @@ export default function Dashboard() {
   // décision explicite du 2026-09-04) ; seul le badge d'attribution reste
   // tappable pour basculerPartageCategorie, et une barre de contribution
   // bleu/violet s'ajoute sous la jauge pour les catégories fusionnées.
-  const renderCarteEnveloppe = (env: EnveloppeAvecFusion) => {
+  // `pleineLargeur` (bureau web, colonnes de la vue partagée) : la carte
+  // occupe toute sa colonne au lieu d'une cellule de grille à 48 %.
+  const renderCarteEnveloppe = (
+    env: EnveloppeAvecFusion,
+    pleineLargeur: boolean = false,
+  ) => {
     // RÈGLE À NE JAMAIS CASSER — garde `budget > 0` (bug P011, 2026-09-16) :
     // budget=0 est atteignable en pratique (catégorie créée/éditée sans
-    // montant saisi) — sans cette garde, `0/0*100 = NaN` se propageait
-    // jusqu'à `<BarreProgression>`.
-    const pct = env.budget > 0 ? Math.min((env.depense / env.budget) * 100, 100) : 0;
+    // montant saisi) — sans cette garde, `0/0*100 = NaN`. Toujours
+    // appliquée au pourcentage affiché (la jauge a été retirée le
+    // 2026-11-28).
     // RÈGLE À NE JAMAIS CASSER — CATÉGORIES "PLUS LÉGÈRES" (vue partagée) :
     // demande explicite de simplification — plus de grosse jauge bleu/violet
     // systématique ni de tap pour bascule %/€ (l'ancien contributionEnPourcentage
     // a été retiré, retiré aussi de son state) ; uniquement pour une
     // catégorie fusionnée avec un vrai split (les deux côtés > 0 ce mois-ci,
     // même garde qu'avant) : un texte discret ("[Prénom] X% · Moi Y%") sur
-    // toutes, PLUS une mini barre seulement si l'écart entre les deux
-    // dépasse 20 points — sous ce seuil, le texte seul suffit. Catégorie non
+    // toutes (la mini barre de contribution a été retirée le 2026-11-28,
+    // demande explicite : plus aucune jauge sur ces cartes). Catégorie non
     // fusionnée (badge "Moi"/"[Prénom]" seul, cf. JSX plus haut) : aucun
     // texte ni barre, jamais concernée par ce bloc.
     const afficherContribution =
@@ -1952,41 +2142,40 @@ export default function Dashboard() {
     const pctMoi =
       env.depense > 0 ? ((env.moiDepense ?? 0) / env.depense) * 100 : 0;
     const pctPartenaire = 100 - pctMoi;
-    const afficherBarreContribution =
-      afficherContribution && Math.abs(pctMoi - pctPartenaire) >= 20;
-    return (
-      <TouchableOpacity
-        key={env.id}
-        style={[
-          styles.envCard,
-          grilleTablette && styles.envCardTablette,
-          { backgroundColor: bgClair(env.couleur) },
-        ]}
-        activeOpacity={affichagePartage ? 1 : 0.7}
-        disabled={affichagePartage}
-        onPress={affichagePartage ? undefined : () => ouvrirEditionEnveloppe(env)}
-      >
-        <View
-          style={[
-            styles.typePastille,
-            {
-              backgroundColor:
-                env.type === "Entrée" ? C.accentLight : C.peachLight,
-            },
-          ]}
-        >
-          <Ionicons
-            name={env.type === "Entrée" ? "add" : "remove"}
-            size={13}
-            color={env.type === "Entrée" ? C.accentText : C.peachText}
-          />
-        </View>
-        <View style={styles.envRow}>
-          <View style={styles.envNomRow}>
-            <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
-              {env.nom}
-            </Text>
-            {affichagePartage && env.badge ? (
+    // Badges à droite du nom (répétition, bascule partage…) et contenu
+    // de la carte : partagés entre la carte mobile et la pilule bureau
+    // web (2026-11-29) — jamais dupliqués.
+    const badgesCarte = (
+      <>
+            {/* Bureau web, colonnes Moi | Partenaire | Commun (pleineLargeur,
+                2026-11-28) : étiquette redondante retirée — la colonne dit
+                déjà à qui est la catégorie. Pour MES catégories, la bascule
+                personnel/commun reste disponible via une petite icône
+                (même action, même libellé d'accessibilité). */}
+            {affichagePartage && env.badge && pleineLargeur ? (
+              env.moiIds && env.moiIds.length > 0 ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  style={styles.basculePartageIcone}
+                  onPress={() =>
+                    basculerPartageCategorie(env.moiIds!, !env.moiPartage)
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    env.moiPartage
+                      ? `Passer ${env.nom} en personnel`
+                      : `Passer ${env.nom} en commun`
+                  }
+                >
+                  <Ionicons
+                    name={env.moiPartage ? "people-outline" : "person-outline"}
+                    size={14}
+                    color={C.texteMuted}
+                  />
+                </TouchableOpacity>
+              ) : null
+            ) : affichagePartage && env.badge ? (
               env.moiIds && env.moiIds.length > 0 ? (
                 <TouchableOpacity
                   activeOpacity={0.7}
@@ -2071,6 +2260,58 @@ export default function Dashboard() {
                 </View>
               )
             )}
+      </>
+    );
+    const contenuCarte = (
+      <>
+        {estBureauWeb ? (
+          <EnTetePilule
+            donnees={env}
+            icone={iconePour(env.id, env.nom)}
+            onModifierIcone={() =>
+              setIconeEnEdition({ id: env.id, nom: env.nom, couleur: env.couleur })
+            }
+            droite={
+              <>
+                {badgesCarte}
+                {/* Catégorie dépassée (≥ 100 %) : lien vers Budget, la
+                    carte elle-même garde l'ouverture de son édition. */}
+                {env.type === "Variable" && env.budget > 0 && env.depense >= env.budget && (
+                  <TouchableOpacity
+                    onPress={() => router.navigate("/budget")}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="link"
+                    accessibilityLabel={`${env.nom} dépasse son budget — voir dans Budget`}
+                  >
+                    <Ionicons name="arrow-forward-circle" size={16} color="#E05C4B" />
+                  </TouchableOpacity>
+                )}
+              </>
+            }
+          />
+        ) : (
+          <>
+        <View
+          style={[
+            styles.typePastille,
+            {
+              backgroundColor:
+                env.type === "Entrée" ? C.accentLight : C.peachLight,
+            },
+          ]}
+        >
+          <Ionicons
+            name={env.type === "Entrée" ? "add" : "remove"}
+            size={13}
+            color={env.type === "Entrée" ? C.accentText : C.peachText}
+          />
+        </View>
+        <View style={styles.envRow}>
+          <View style={styles.envNomRow}>
+            <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
+              {env.nom}
+            </Text>
+            {badgesCarte}
           </View>
           {/* Fixe : statut binaire payée/prévue, jamais une jauge — cf.
               RÈGLE dans components/MontantFixe.tsx (2026-11-19). */}
@@ -2098,13 +2339,29 @@ export default function Dashboard() {
             pour une catégorie Commune, et inchangée en vue personnelle.
             Jamais pour une Entrée (P082) ni pour une Fixe (statut
             binaire, cf. components/MontantFixe.tsx). */}
+        {/* RÈGLE (demande explicite du 2026-11-28, mobile + bureau) : plus
+            de jauge sur les cartes catégorie d'Aperçu — remplacée par le
+            pourcentage RÉEL du budget consommé (non plafonné : un
+            dépassement s'affiche > 100 %, en couleur d'alerte). Mêmes
+            conditions d'affichage que l'ancienne jauge. */}
         {env.type === "Variable" && !(affichagePartage && !env.fusionnee) && (
-          <BarreProgression
-            pourcentage={pct}
-            couleur={env.couleur}
-            couleurFond={C.separateur}
-            hauteur={6}
-          />
+          <Text
+            style={[
+              styles.envPctBudget,
+              {
+                color:
+                  env.budget > 0 && env.depense > env.budget
+                    ? C.peachText
+                    : C.texteMuted,
+              },
+            ]}
+          >
+            {env.budget > 0
+              ? `${Math.round((env.depense / env.budget) * 100)} % du budget`
+              : "Aucun budget défini"}
+          </Text>
+        )}
+          </>
         )}
         {afficherContribution && (
           <Text
@@ -2114,20 +2371,32 @@ export default function Dashboard() {
             {Math.round(pctPartenaire)}% · Moi {Math.round(pctMoi)}%
           </Text>
         )}
-        {afficherBarreContribution && (
-          <View style={styles.contributionBarreMiniFond}>
-            <View
-              style={{ flex: env.moiDepense ?? 0, backgroundColor: couleurMoi }}
-            />
-            <View
-              style={{
-                flex: env.partenaireDepense ?? 0,
-                backgroundColor: couleurPartenaire,
-              }}
-            />
-          </View>
+      </>
+    );
+    return (
+      <SurvolBureau key={env.id} actif={estBureauWeb}>
+      <TouchableOpacity
+        key={env.id}
+        style={[
+          styles.envCard,
+          grilleTablette && !pleineLargeur && styles.envCardTablette,
+          { backgroundColor: bgClair(env.couleur) },
+          // Bureau web (2026-11-29) : carte "pilule", cf. budget.tsx.
+          estBureauWeb && [styles.piluleCarteBureau, { backgroundColor: C.carte }],
+        ]}
+        activeOpacity={affichagePartage ? 1 : 0.7}
+        disabled={affichagePartage}
+        onPress={affichagePartage ? undefined : () => ouvrirEditionEnveloppe(env)}
+      >
+        {estBureauWeb ? (
+          <PiluleEnveloppe couleur={env.couleur} icone={iconePour(env.id, env.nom)}>
+            {contenuCarte}
+          </PiluleEnveloppe>
+        ) : (
+          contenuCarte
         )}
       </TouchableOpacity>
+      </SurvolBureau>
     );
   };
 
@@ -2149,6 +2418,7 @@ export default function Dashboard() {
         <View
           style={[
             styles.hero,
+            estBureauWeb && styles.heroBureau,
             theme === "sombre"
               ? {
                   backgroundColor: C.carte,
@@ -2178,6 +2448,12 @@ export default function Dashboard() {
             >
               {heroResteLabel}
             </Text>
+            {/* Bureau web : bulle au survol (cf. components/BulleSurvol). */}
+            <BulleSurvol
+              actif={estBureauWeb}
+              titre={"Comment est calculé ce montant ?"}
+              texte={"Le reste estimé fin de mois correspond à ce que tu as déjà reçu ce mois-ci, moins tes dépenses, ton argent immobilisé (épargne et objectifs) et les dépenses encore prévues dans tes catégories, plus les entrées d'argent que tu attends encore ce mois-ci. C'est une projection de ce qu'il te restera en fin de mois si tes habitudes restent les mêmes."}
+            >
             <TouchableOpacity
               onPress={() =>
                 Alert.alert(
@@ -2197,6 +2473,7 @@ export default function Dashboard() {
                 color={C.texteMuted}
               />
             </TouchableOpacity>
+            </BulleSurvol>
           </View>
           <NombreAnime
             valeur={heroResteValeur}
@@ -2248,13 +2525,16 @@ export default function Dashboard() {
               </View>
             )}
           </View>
-          <View
+          <Animated.View
             style={[
               styles.barBg,
               {
                 backgroundColor:
                   theme === "sombre" ? "rgba(255,255,255,0.2)" : C.separateur,
               },
+              // Bureau web (2026-11-29) : pulsation au clic sur la tuile
+              // "Reste estimé" (aucune navigation).
+              estBureauWeb && { opacity: pulsationBarreHero },
             ]}
           >
             <Animated.View
@@ -2323,7 +2603,7 @@ export default function Dashboard() {
                 ]}
               />
             )}
-          </View>
+          </Animated.View>
           <View style={styles.heroLegende}>
             <View style={styles.heroLegendeItem}>
               <View
@@ -2466,6 +2746,7 @@ export default function Dashboard() {
             repasse à false (aucun state local : dérivé à chaque rendu du
             retour de genererConseils). */}
         {donneesInsuffisantes && !isGuest ? (
+          <SurvolBureau actif={estBureauWeb}>
           <View
             style={[
               styles.conseilsCard,
@@ -2493,8 +2774,10 @@ export default function Dashboard() {
               </View>
             </View>
           </View>
+          </SurvolBureau>
         ) : (
           conseils.length > 0 && (
+            <SurvolBureau actif={estBureauWeb}>
             <View
               style={[
                 styles.conseilsCard,
@@ -2524,6 +2807,7 @@ export default function Dashboard() {
                 </InsightVerrouille>
               )}
             </View>
+            </SurvolBureau>
           )
         )}
         </>
@@ -2537,6 +2821,7 @@ export default function Dashboard() {
             cleFocus={cleFocusTutoriel}
             style={{ flex: 1 }}
           >
+          <SurvolBureau actif={estBureauWeb}>
           <View
             style={[
               styles.statCard,
@@ -2669,6 +2954,7 @@ export default function Dashboard() {
               />
             </View>
           </View>
+          </SurvolBureau>
           </CibleTutoriel>
         </View>
         </>
@@ -2680,6 +2966,7 @@ export default function Dashboard() {
           onMesure={mesurerCibleTutoriel}
           cleFocus={cleFocusTutoriel}
         >
+        <SurvolBureau actif={estBureauWeb}>
         <TouchableOpacity
           style={[
             styles.epargneCard,
@@ -2710,8 +2997,8 @@ export default function Dashboard() {
               Mis de côté ce mois
             </Text>
             <Text style={[styles.epargneSub, { color: C.texteMuted }]}>
-              {objectifsActifs.length > 0
-                ? `${objectifsActifs.length} objectif${objectifsActifs.length > 1 ? "s" : ""} en cours`
+              {objectifsEnCours.length > 0
+                ? `${objectifsEnCours.length} objectif${objectifsEnCours.length > 1 ? "s" : ""} en cours`
                 : "Créer un objectif d'épargne"}
             </Text>
           </View>
@@ -2719,11 +3006,36 @@ export default function Dashboard() {
             {formaterMontant(objStore.epargneMois)} €
           </Text>
         </TouchableOpacity>
+        </SurvolBureau>
         </CibleTutoriel>
         </>
   );
+  // RÈGLE À NE JAMAIS CASSER — TOP 3 + "AUTRE", AFFICHAGE UNIQUEMENT
+  // (2026-11-28, cf. utils/regroupementCategories.ts) : donut et légende de
+  // "Vue d'ensemble des dépenses" seulement — totalDepenseEnveloppes (base
+  // des pourcentages) et toutes les autres lectures gardent les catégories
+  // réelles. Catégories à 0 € exclues (n'ajoutaient ni arc ni ligne utile).
+  const segmentsDonutDepenses = regrouperTopCategories(
+    enveloppesActivesSansEntree
+      .filter((e) => e.depense > 0)
+      .map((e) => ({
+        cle: e.id,
+        nom: e.nom,
+        couleur: e.couleur,
+        valeur: e.depense,
+      })),
+    (seg) => seg.valeur,
+    (seg) => seg.nom,
+    (reste, libelle) => ({
+      cle: CLE_AUTRE,
+      nom: libelle,
+      couleur: COULEUR_AUTRE,
+      valeur: reste.reduce((acc, seg) => acc + seg.valeur, 0),
+    }),
+  );
   const rendreBlocGraphique = () => (
         <>
+        <SurvolBureau actif={estBureauWeb}>
         <View
           style={[
             styles.graphCard,
@@ -2746,9 +3058,11 @@ export default function Dashboard() {
             <DonutChart
               couleurs={C}
               taille={estBureauWeb ? 200 : 140}
-              data={enveloppesActivesSansEntree.map((e) => ({
-                couleur: e.couleur,
-                valeur: e.depense,
+              survolBureau={estBureauWeb}
+              data={segmentsDonutDepenses.map((seg) => ({
+                couleur: seg.couleur,
+                valeur: seg.valeur,
+                nom: seg.nom,
               }))}
             />
             <View
@@ -2757,25 +3071,23 @@ export default function Dashboard() {
                 estBureauWeb && styles.graphLegendeBureau,
               ]}
             >
-              {enveloppesActivesSansEntree
-                .filter((e) => e.depense > 0)
-                .map((e) => (
-                  <View key={e.id} style={styles.legendeItem}>
+              {segmentsDonutDepenses.map((seg) => (
+                  <View key={seg.cle} style={styles.legendeItem}>
                     <View
                       style={[
                         styles.legendeDot,
-                        { backgroundColor: e.couleur },
+                        { backgroundColor: seg.couleur },
                       ]}
                     />
                     <Text
                       style={[styles.legendeNom, { color: C.texte }]}
                       numberOfLines={1}
                     >
-                      {e.nom}
+                      {seg.nom}
                     </Text>
                     <Text style={[styles.legendePct, { color: C.texteMuted }]}>
                       {totalDepenseEnveloppes > 0
-                        ? Math.round((e.depense / totalDepenseEnveloppes) * 100)
+                        ? Math.round((seg.valeur / totalDepenseEnveloppes) * 100)
                         : 0}
                       %
                     </Text>
@@ -2784,6 +3096,7 @@ export default function Dashboard() {
             </View>
           </View>
         </View>
+        </SurvolBureau>
         </>
   );
 
@@ -2810,10 +3123,12 @@ export default function Dashboard() {
         }
       >
         <ConteneurLargeurBureau actif={estBureauWeb}>
+        {/* Bureau web : tailles exactes (en-tête compact), cf. EchelleBureauContext. */}
+        <TaillesExactes>
         <View
           style={[
             styles.header,
-            estBureauWeb && styles.headerBureau,
+            estBureauWeb && [styles.headerBureau, { borderBottomColor: C.carteBorder }],
             { backgroundColor: C.fondPage },
           ]}
         >
@@ -2859,6 +3174,7 @@ export default function Dashboard() {
                   <TouchableOpacity
                     style={[
                       styles.btnAjoutEnveloppe,
+                      styles.btnHeaderBureau,
                       { backgroundColor: C.purpleLight },
                     ]}
                     onPress={() => setFabMenuOuvert((v) => !v)}
@@ -2867,7 +3183,13 @@ export default function Dashboard() {
                     accessibilityLabel="Ajouter une transaction"
                     accessibilityState={{ expanded: fabMenuOuvert }}
                   >
-                    <Text style={[styles.btnAjoutTexte, { color: C.purple }]}>
+                    <Text
+                      style={[
+                        styles.btnAjoutTexte,
+                        styles.btnHeaderTexteBureau,
+                        { color: C.purple },
+                      ]}
+                    >
                       + Ajouter une transaction
                     </Text>
                   </TouchableOpacity>
@@ -2921,6 +3243,10 @@ export default function Dashboard() {
                 )}
               </View>
             )}
+            {/* Bascule de thème locale : mobile/tablette uniquement — sur
+                bureau web, BoutonThemeBureau (fin de cet en-tête) la
+                remplace ; les deux ensemble affichaient deux lunes. */}
+            {!estBureauWeb && (
             <TouchableOpacity
               style={[
                 styles.themeBouton,
@@ -2937,9 +3263,11 @@ export default function Dashboard() {
                 color={C.iconeBouton}
               />
             </TouchableOpacity>
+            )}
             <TouchableOpacity
               style={[
                 styles.avatar,
+                estBureauWeb && styles.avatarBureau,
                 { backgroundColor: C.hero },
                 // RÈGLE À NE JAMAIS CASSER — CORRECTIF DU 2026-09-13 (bug
                 // trouvé en test, "aucune mention de premium visible pour
@@ -2974,17 +3302,22 @@ export default function Dashboard() {
               {objStore.avatarUrl ? (
                 <Image
                   source={{ uri: objStore.avatarUrl }}
-                  style={styles.avatarImage}
+                  style={[styles.avatarImage, estBureauWeb && styles.avatarBureau]}
                   contentFit="cover"
                 />
               ) : (
-                <Text style={styles.avatarText}>
+                <Text
+                  style={[styles.avatarText, estBureauWeb && styles.avatarTexteBureau]}
+                >
                   {getInitiales(objStore.prenom, objStore.nom)}
                 </Text>
               )}
             </TouchableOpacity>
+            {/* Bureau web : bascule clair/sombre, à droite (2026-11-29). */}
+            {estBureauWeb && <BoutonThemeBureau />}
           </View>
         </View>
+        </TaillesExactes>
 
         {/* RÈGLE À NE JAMAIS CASSER — MÊME JSX POUR "MOI" ET "PARTAGÉ",
             SEULES LES DONNÉES INJECTÉES CHANGENT : décision du 2026-09-04 —
@@ -3020,10 +3353,99 @@ export default function Dashboard() {
         ) : (
         <>
         {estBureauWeb ? (
+          <>
+          {/* Bandeau KPI (résumé) — les blocs détaillés restent dessous,
+              cf. RÈGLE dans components/BandeauKpiBureau.tsx. */}
+          <BandeauKpiBureau
+            tuiles={[
+              {
+                cle: "reste",
+                libelle: "Reste estimé",
+                valeur: `${formaterMontant(resteEstimeHero)} €`,
+                // Teal ; rouge si le reste estimé est négatif (dépassement).
+                accent: resteEstimeHero < 0 ? ACCENTS_KPI.rouge : ACCENTS_KPI.teal,
+                icone: "TrendingUp",
+                onPress: pulserBarreHero,
+                infobulle: infobulleResteBureau,
+                libelleAccessible: "Reste estimé — mettre en évidence la barre de progression",
+                detail:
+                  deltaReste !== null
+                    ? `${deltaReste > 0 ? "+" : ""}${formaterMontant(deltaReste)} € vs mois dernier`
+                    : "Fin de mois",
+              },
+              // "Dépenses du mois" et "Économies" retirées (2026-11-28) :
+              // déjà dans le bandeau KPI de Budget (Dépensé / Épargné ce
+              // mois) — Aperçu ne garde que ce qui lui est propre.
+              {
+                cle: "score",
+                libelle: "Mon score",
+                accent: ACCENTS_KPI.ambre,
+                icone: "ActivitySquare",
+                // → Statistiques, onglet "Santé" de "Ton bilan", défilement
+                // jusqu'à la carte (utils/cibleDefilement.ts, clé
+                // AsyncStorage pendingScrollTarget).
+                onPress: () => {
+                  void deposerCibleDefilement("ton-bilan-sante").finally(() =>
+                    router.push("/analytics"),
+                  );
+                },
+                infobulle: infobulleScoreBureau,
+                libelleAccessible: "Mon score — voir Ton bilan dans Statistiques",
+                // Carte élargie (2026-11-29) : score à gauche, séparateur,
+                // puis point fort / à surveiller à droite — remplit le
+                // reste de la largeur du bandeau.
+                colonnes: 2,
+                contenuDroit: (
+              resumeScoreBureau && (
+                <View style={styles.resumeScoreBureau}>
+                  <View style={styles.resumeScoreLigne}>
+                    <View style={[styles.resumeScorePoint, { backgroundColor: "#1D9E75" }]} />
+                    <Text
+                      style={[styles.resumeScoreTexte, { color: couleursTexteVista.texte }]}
+                      numberOfLines={2}
+                    >
+                      Point fort : {resumeScoreBureau.fort.libelle} (
+                      {resumeScoreBureau.fort.points}/{resumeScoreBureau.fort.max})
+                    </Text>
+                  </View>
+                  {resumeScoreBureau.faible && (
+                    <View style={styles.resumeScoreLigne}>
+                      <View
+                        style={[
+                          styles.resumeScorePoint,
+                          {
+                            backgroundColor:
+                              resumeScoreBureau.faible.ratio >= 0.5 ? "#D47C3A" : "#E05C4B",
+                          },
+                        ]}
+                      />
+                      <Text
+                      style={[styles.resumeScoreTexte, { color: couleursTexteVista.texte }]}
+                      numberOfLines={2}
+                    >
+                        À surveiller : {resumeScoreBureau.faible.libelle} (
+                        {resumeScoreBureau.faible.points}/{resumeScoreBureau.faible.max})
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )
+                ),
+                valeur:
+                  scoreSanteBureau !== null
+                    ? `${scoreSanteBureau.score}/100`
+                    : "—",
+                detail: scoreSanteBureau?.mot ?? null,
+              },
+            ]}
+          />
           <View style={styles.bureauDeuxColonnes}>
             <View style={styles.bureauColonneGauche}>
               {rendreBlocHero()}
               {rendreBlocStats()}
+              {/* Bureau web (2026-11-28, demande de Maëlys) : ligne compacte
+                  "Mis de côté ce mois" juste sous le budget — plus de bande
+                  pleine largeur isolée. */}
               {rendreBlocEpargne()}
             </View>
             <View style={styles.bureauColonneDroite}>
@@ -3031,6 +3453,7 @@ export default function Dashboard() {
               {rendreBlocGraphique()}
             </View>
           </View>
+          </>
         ) : (
           <>
             {rendreBlocHero()}
@@ -3067,9 +3490,14 @@ export default function Dashboard() {
           </TouchableOpacity>
         )}
 
-        <View style={styles.sectionHeader}>
+        <View
+          style={[
+            styles.sectionHeader,
+            styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+          ]}
+        >
           <View style={styles.sectionTitreEtTri}>
-            <Text style={[styles.sectionTitle, { color: C.texteMuted }]}>
+            <Text style={[styles.sectionTitle, estBureauWeb && styles.sectionTitleBureau, { color: C.texteMuted }]}>
               CATÉGORIES
             </Text>
             <TouchableOpacity
@@ -3142,6 +3570,19 @@ export default function Dashboard() {
               Aucune catégorie pour le moment
             </Text>
           </View>
+        ) : estBureauWeb && affichagePartage ? (
+          // Bureau web, vue partagée (2026-11-28) : Commun | Moi |
+          // Partenaire, cf. components/ColonnesPartageBureau.tsx. Mêmes
+          // cartes (renderCarteEnveloppe), mêmes listes triées.
+          <ColonnesPartageBureau
+            elements={[...enveloppesTrieesEntrees, ...enveloppesTrieesDepenses]}
+            rendreCarte={(e) => renderCarteEnveloppe(e, true)}
+            objectifsMoi={objectifsEnCours}
+            survolObjectif={survolObjectif}
+            prenomPartenaire={membrePartenaire?.prenom || "Partenaire"}
+            couleurMoi={couleurMoi}
+            couleurPartenaire={couleurPartenaire}
+          />
         ) : (
           <>
             {enveloppesTrieesEntrees.length > 0 && (
@@ -3155,7 +3596,7 @@ export default function Dashboard() {
                 ouvertParDefaut={true}
               >
                 <View style={grilleTablette ? styles.grilleTablette : undefined}>
-                  {enveloppesTrieesEntrees.map(renderCarteEnveloppe)}
+                  {enveloppesTrieesEntrees.map((e) => renderCarteEnveloppe(e))}
                 </View>
               </SectionCollapsable>
             )}
@@ -3174,7 +3615,7 @@ export default function Dashboard() {
                   ouvertParDefaut={true}
                 >
                   <View style={grilleTablette ? styles.grilleTablette : undefined}>
-                    {enveloppesTrieesDepenses.map(renderCarteEnveloppe)}
+                    {enveloppesTrieesDepenses.map((e) => renderCarteEnveloppe(e))}
                   </View>
                 </SectionCollapsable>
               </View>
@@ -3276,6 +3717,20 @@ export default function Dashboard() {
         onFermer={toutMarquerTutorielsVus}
       />
 
+      {/* Bureau web : choix manuel d'icône d'une carte "pilule". */}
+      {estBureauWeb && (
+        <ModaleChoixIcone
+          visible={iconeEnEdition !== null}
+          couleur={iconeEnEdition?.couleur ?? C.accent}
+          nom={iconeEnEdition?.nom ?? ""}
+          onFermer={() => setIconeEnEdition(null)}
+          onChoisir={(icone) => {
+            if (iconeEnEdition) choisirIcone(iconeEnEdition.id, icone);
+            setIconeEnEdition(null);
+          }}
+        />
+      )}
+
       {Platform.OS === "ios" && (
         <InputAccessoryView nativeID={ACCESSORY_ID}>
           <View
@@ -3307,6 +3762,7 @@ export default function Dashboard() {
             style={[
               styles.modalOverlayTouch,
               estTablette && styles.modalOverlayTouchTablette,
+              estBureauWeb && styles.modalOverlayTouchBureau,
             ]}
             activeOpacity={1}
             onPress={fermerModalAjoutEntreeBudgetAvecSauvegarde}
@@ -3316,6 +3772,7 @@ export default function Dashboard() {
                 styles.modalCard,
                 { backgroundColor: C.carte },
                 styleModaleTablette(estTablette),
+                estBureauWeb && styles.modalCardBureau,
               ]}
               activeOpacity={1}
               onPress={() => {}}
@@ -3589,6 +4046,7 @@ export default function Dashboard() {
             style={[
               styles.modalOverlayTouch,
               estTablette && styles.modalOverlayTouchTablette,
+              estBureauWeb && styles.modalOverlayTouchBureau,
             ]}
           >
             <View
@@ -3611,6 +4069,7 @@ export default function Dashboard() {
                   height: HAUTEUR_MODALE_ENVELOPPE,
                 },
                 styleModaleTablette(estTablette),
+                estBureauWeb && styles.modalCardBureau,
               ]}
             >
               <View style={[styles.modalHeader, { paddingHorizontal: 26 }]}>
@@ -4101,6 +4560,7 @@ export default function Dashboard() {
             style={[
               styles.modalOverlayTouch,
               estTablette && styles.modalOverlayTouchTablette,
+              estBureauWeb && styles.modalOverlayTouchBureau,
             ]}
             activeOpacity={1}
             onPress={fermerModalAjoutAvecSauvegarde}
@@ -4110,6 +4570,7 @@ export default function Dashboard() {
                 styles.modalCard,
                 { backgroundColor: C.carte },
                 styleModaleTablette(estTablette),
+                estBureauWeb && styles.modalCardBureau,
               ]}
               activeOpacity={1}
               onPress={() => {}}
@@ -4503,6 +4964,7 @@ export default function Dashboard() {
             style={[
               styles.modalOverlayTouch,
               estTablette && styles.modalOverlayTouchTablette,
+              estBureauWeb && styles.modalOverlayTouchBureau,
             ]}
             activeOpacity={1}
             onPress={fermerModalEpargneAvecSauvegarde}
@@ -4512,6 +4974,7 @@ export default function Dashboard() {
                 styles.modalCard,
                 { backgroundColor: C.carte },
                 styleModaleTablette(estTablette),
+                estBureauWeb && styles.modalCardBureau,
               ]}
               activeOpacity={1}
               onPress={() => {}}
@@ -4679,6 +5142,11 @@ export default function Dashboard() {
                           onPress={() => ouvrirEditionObjectif(obj)}
                           activeOpacity={0.7}
                         >
+                          <LigneSurvolInline
+                            actif={estBureauWeb}
+                            texte={survolObjectif(obj.id)?.texte ?? null}
+                            couleur={survolObjectif(obj.id)?.couleur ?? C.texteMuted}
+                          >
                           <View style={styles.objectifModalHeader}>
                             <View style={styles.envNomRow}>
                               <Text
@@ -4739,6 +5207,7 @@ export default function Dashboard() {
                             couleurFond={C.separateur}
                             hauteur={6}
                           />
+                          </LigneSurvolInline>
                           <TouchableOpacity
                             style={styles.btnVersementPonctuel}
                             onPress={() => ouvrirVersementPonctuel(obj)}
@@ -5243,7 +5712,26 @@ const styles = StyleSheet.create({
   // Bureau web uniquement : pas de barre de statut à dégager (marginTop 60
   // mobile), header au-dessus du contenu pour que le menu d'ajout déroulant
   // passe par-dessus la carte hero.
-  headerBureau: { marginTop: 24, zIndex: 10 },
+  // Bureau web (2026-11-28, direction "web") : en-tête compact (≤ 56px),
+  // séparé du contenu par une bordure (couleur posée au site d'appel).
+  headerBureau: {
+    marginTop: 8,
+    marginBottom: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    alignItems: "center",
+    zIndex: 10,
+  },
+  // Bureau web : boutons d'action du header 30px / 12.5px.
+  btnHeaderBureau: {
+    height: 30,
+    paddingVertical: 0,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+  },
+  btnHeaderTexteBureau: { fontSize: 12.5, fontWeight: "600" },
+  avatarBureau: { width: 30, height: 30, borderRadius: 15 },
+  avatarTexteBureau: { fontSize: 12 },
   ajoutBureauAncre: { position: "relative" },
   menuAjoutBureau: {
     position: "absolute",
@@ -5305,6 +5793,8 @@ const styles = StyleSheet.create({
     padding: 26,
     marginBottom: 18,
   },
+  // Bureau web uniquement (densité, 2026-11-28).
+  heroBureau: { paddingVertical: 16, paddingHorizontal: 20, marginBottom: 12 },
   jourRecurrenceTexte: { fontSize: 13, marginTop: -4, marginBottom: 12 },
   messageMoisPasse: {
     fontSize: 12,
@@ -5536,6 +6026,9 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 1,
   },
+  // Bureau web (2026-11-28) : titres de section 12.5px, 600, majuscules,
+  // espacement 0.05em (déjà en majuscules dans le JSX).
+  sectionTitleBureau: { fontSize: 12.5, fontWeight: "600", letterSpacing: 0.6 },
   sectionCollapsableHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -5610,6 +6103,19 @@ const styles = StyleSheet.create({
   badgeAtteint: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 20 },
   badgeAtteintTexte: { fontSize: 10, fontWeight: "700" },
   envMontant: { fontSize: 14, fontWeight: "700", flexShrink: 0 },
+  envPctBudget: { fontSize: 12, fontWeight: "600", marginTop: 6 },
+  // Bureau web (2026-11-29) : résumé du score dans le bandeau KPI (sans
+  // carte ni bordure).
+  resumeScoreBureau: { justifyContent: "center", gap: 8, paddingHorizontal: 4 },
+  resumeScoreLigne: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  resumeScorePoint: { width: 8, height: 8, borderRadius: 4, marginTop: 4 },
+  // Couleur posée au site d'appel (thème, app/couleursTexteVista.ts).
+  resumeScoreTexte: { flex: 1, fontSize: 12, lineHeight: 16 },
+  // Bureau web (2026-11-29) : carte "pilule", cf. components/PiluleEnveloppe.tsx.
+  piluleCarteBureau: { padding: 0, borderRadius: 12, overflow: "hidden" },
+  // Bureau web, colonnes de la vue partagée : bascule personnel/commun en
+  // icône seule (étiquette retirée).
+  basculePartageIcone: { paddingHorizontal: 4, paddingVertical: 2 },
   envBarBg: {
     height: 6,
     borderRadius: 3,
@@ -5638,7 +6144,8 @@ const styles = StyleSheet.create({
   bureauDeuxColonnes: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 24,
+    // Densité bureau (2026-11-28) : 24 → 12.
+    gap: 12,
     marginBottom: 8,
   },
   bureauColonneGauche: { flex: 2, minWidth: 0 },
@@ -5646,7 +6153,8 @@ const styles = StyleSheet.create({
   graphLegende: { flex: 1, paddingLeft: 16, gap: 11 },
   legendeItem: { flexDirection: "row", alignItems: "center", gap: 7 },
   legendeDot: { width: 10, height: 10, borderRadius: 5 },
-  legendeNom: { flex: 1, fontSize: 14 },
+  // Graisse alignée sur les tuiles KPI (cf. utils/policeGraphiques.ts).
+  legendeNom: { flex: 1, fontSize: 14, fontWeight: "600" },
   legendePct: { fontSize: 14, fontWeight: "600" },
   modalOverlay: { flex: 1, justifyContent: "flex-end" },
   modalOverlayTouch: {
@@ -5660,6 +6168,17 @@ const styles = StyleSheet.create({
   // app/(tabs)/analytics.tsx.
   modalOverlayTouchTablette: {
     alignItems: "center",
+  },
+  // Bureau web (2026-11-28) : modales centrées à l'écran (plus de
+  // bottom-sheet), largeur min(680px, 90 %), hauteur selon le contenu
+  // (plafonnée à 90 %) — sauf une modale qui impose déjà sa propre hauteur
+  // fixe (ScrollView flex: 1, cf. RÈGLE à son site), conservée telle quelle.
+  modalOverlayTouchBureau: { justifyContent: "center", padding: 24 },
+  modalCardBureau: {
+    width: 680,
+    maxWidth: "90%",
+    borderRadius: 20,
+    maxHeight: "90%",
   },
   modalCard: {
     borderTopLeftRadius: 26,

@@ -90,6 +90,16 @@ export type ScoreSante = {
   details: DecompositionScore;
 };
 
+// Exportés pour l'affichage (résumé du score sur Aperçu, 2026-11-29) —
+// jamais redéfinis ailleurs. Même ordre que la décomposition affichée.
+export const LIBELLES_CRITERES_SCORE: Record<keyof SignauxScore, string> = {
+  budget: "Maîtrise des dépenses",
+  regularite: "Régularité de suivi",
+  epargne: "Capacité d'épargne",
+  objectifs: "Respect des objectifs",
+  stabilite: "Stabilité des dépenses",
+};
+
 const POIDS: Record<keyof SignauxScore, number> = {
   budget: 25,
   regularite: 20,
@@ -97,6 +107,7 @@ const POIDS: Record<keyof SignauxScore, number> = {
   objectifs: 20,
   stabilite: 10,
 };
+export const POIDS_CRITERES_SCORE: Readonly<Record<keyof SignauxScore, number>> = POIDS;
 
 // RÈGLE À NE JAMAIS CASSER — SEULE SOURCE DU MAPPING SCORE → MOT-CLÉ :
 // réutilisée par calculerScoreDepuisSignaux ci-dessous ET par tout calcul

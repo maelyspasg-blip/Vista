@@ -37,6 +37,11 @@ import {
 import { useGuest } from "../GuestContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
+import {
+  styleSeparateurSectionBureau,
+  SurvolBureau,
+} from "../../components/SurvolBureau";
 import { bloquerSiInvite } from "../guestGate";
 import {
   styleModaleTablette,
@@ -46,6 +51,19 @@ import {
 import { PALETTE_COULEURS } from "../ColorPicker";
 import { couleurLaPlusDistincte } from "../../utils/couleurs";
 import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
+import { ACCENTS_KPI, BandeauKpiBureau, LigneCalculKpi } from "../../components/BandeauKpiBureau";
+import { defilerVers } from "../../utils/cibleDefilement";
+import { useIconesEnveloppes } from "../../components/IconeEnveloppe";
+import {
+  EnTetePilule,
+  ModaleChoixIcone,
+  PiluleEnveloppe,
+} from "../../components/PiluleEnveloppe";
+import { estObjectifEnCours } from "../../utils/objectifsEnCours";
+import { projectionObjectif } from "../../utils/projectionObjectif";
+import { LigneSurvolInline } from "../../components/LigneSurvolInline";
+import { ColonnesPartageBureau } from "../../components/ColonnesPartageBureau";
+import { CelluleBureau, LigneBureau } from "../../components/DispositionBureau";
 import {
   depenseEnveloppeDansSnapshot,
   estDansMois,
@@ -67,10 +85,11 @@ import type { CategorieFusionnee } from "../../utils/espacePartage";
 import { InfoBulle } from "../InfoBulle";
 import { NombreAnime } from "../NombreAnime";
 import { Text } from "../Texte";
+import { TaillesExactes } from "../EchelleBureauContext";
 import { TextInput } from "../TexteInput";
 import { CartesCategoriesSupprimees } from "../CartesCategoriesSupprimees";
 import { VueMoisArchive } from "../VueMoisArchive";
-import { BarreProgression, useLargeurAnimee } from "../BarreProgression";
+import { useLargeurAnimee } from "../BarreProgression";
 import { MontantFixe } from "../../components/MontantFixe";
 import { ConteneurLargeurBureau } from "../../components/ConteneurLargeurBureau";
 import { BoutonPrincipal } from "../BoutonPrincipal";
@@ -504,9 +523,17 @@ export default function Budget() {
   // entreesRecues plus bas. Idem si la catégorie est repassée en "Variable"
   // entre-temps : la carte "payée" (propre au type Fixe) ne doit plus
   // s'afficher, sinon elle coexiste en double avec la carte Variable.
+  // Révision du 2026-11-28 : une Fixe ACTIVE est désormais affichée comme
+  // catégorie normale (cf. categoriesAffichees) — sa carte "payée" issue de
+  // l'historique n'est plus rendue (doublon). Restent les paiements du mois
+  // d'une Fixe qui n'est plus active (supprimée après paiement…) : fait
+  // historique, jamais effacé.
   const paiementsDuMois = objStore.historiquePaiements.filter((p) => {
     const enveloppe = enveloppesParId.get(p.enveloppeId);
     if (!enveloppe || enveloppe.type !== "Fixe") return false;
+    if (estCategorieActiveCeMois(enveloppe, ANNEE_ACTUELLE, MOIS_ACTUEL)) {
+      return false;
+    }
     const d = parseDateFixeLocale(p.date);
     return d.getMonth() === MOIS_ACTUEL && d.getFullYear() === ANNEE_ACTUELLE;
   });
@@ -527,12 +554,17 @@ export default function Budget() {
   // catégorie affichée à chaque rendu (non mémoïsé, cf. AUDIT_V1.md P039) —
   // une dégradation de performance est possible au-delà d'environ 50
   // catégories actives simultanées, mais rien n'est bloqué côté produit.
+  // RÈGLE (demande explicite du 2026-11-28, mobile + bureau) : TOUTES les
+  // catégories de dépense actives (Variable ET Fixe — loyer, abonnements…)
+  // restent dans leur groupe "dépenses", qu'elles soient réglées ou non —
+  // une Fixe payée n'est plus sortie de la liste (avant : une Fixe n'y
+  // figurait que liée à un événement Planning ; payée, elle n'existait plus
+  // que comme carte "payée" issue de l'historique, et disparaissait sans
+  // historique ce mois-ci). Statut payée/prévue porté par MontantFixe.
   const categoriesAffichees = objStore.enveloppes.filter(
     (e) =>
       estCategorieActiveCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL) &&
-      (e.type === "Variable" ||
-        (e.type !== "Entrée" &&
-          objStore.evenements.some((ev) => ev.categorieLiee === e.nom))),
+      e.type !== "Entrée",
   );
   const categoriesAffichesTriees = [...categoriesAffichees].sort((a, b) => {
     if (triCategories === "alpha") return a.nom.localeCompare(b.nom, "fr");
@@ -548,6 +580,36 @@ export default function Budget() {
   // app/(tabs)/index.tsx retirée le 2026-09-04. Trié par depense
   // décroissante ici (le contexte ne trie pas, chaque écran applique son
   // propre ordre d'affichage).
+  // Bureau web (2026-11-29) : icônes des cartes "pilule" — choix manuel
+  // (AsyncStorage) sinon auto-détection par le nom, cf.
+  // components/IconeEnveloppe.tsx. Lecture locale seulement, jamais Supabase.
+  const { iconePour, choisirIcone } = useIconesEnveloppes([
+    ...objStore.enveloppes.map((e) => e.id),
+    ...categoriesFusionnees.map((e) => e.id),
+  ]);
+  // Bureau web (2026-11-29) : tuiles KPI cliquables — défilement vers la
+  // liste des catégories ; "Disponible" met en évidence 2,5 s les
+  // catégories qui ont encore du budget (affichage uniquement).
+  const refListeCategories = useRef<View>(null);
+  const [surbrillanceRestant, setSurbrillanceRestant] = useState(false);
+  const minuteurSurbrillanceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (minuteurSurbrillanceRef.current) clearTimeout(minuteurSurbrillanceRef.current);
+    },
+    [],
+  );
+  const montrerCategoriesAvecRestant = () => {
+    defilerVers(refListeCategories);
+    setSurbrillanceRestant(true);
+    if (minuteurSurbrillanceRef.current) clearTimeout(minuteurSurbrillanceRef.current);
+    minuteurSurbrillanceRef.current = setTimeout(() => setSurbrillanceRestant(false), 2500);
+  };
+  const [iconeEnEdition, setIconeEnEdition] = useState<{
+    id: string;
+    nom: string;
+    couleur: string;
+  } | null>(null);
   const categoriesFusionneesTriees = [...categoriesFusionnees].sort(
     (a, b) => b.depense - a.depense,
   );
@@ -574,31 +636,87 @@ export default function Budget() {
   // seule ici. Barre de contribution (même logique que index.tsx) sous la
   // jauge principale si les DEUX comptes ont dépensé dans la catégorie
   // fusionnée ce mois-ci — sinon juste le badge, sans barre.
-  const renderCarteCategoriePartagee = (item: CategorieFusionnee) => {
-    const pct =
-      item.budget > 0 ? Math.min((item.depense / item.budget) * 100, 100) : 0;
+  // `pleineLargeur` (bureau web, colonnes de la vue partagée) : la carte
+  // occupe toute sa colonne au lieu d'une cellule de grille à 49 %.
+  const renderCarteCategoriePartagee = (
+    item: CategorieFusionnee,
+    pleineLargeur: boolean = false,
+  ) => {
     const afficherContribution =
       item.fusionnee && item.moiDepense > 0 && item.partenaireDepense > 0;
     const enPourcentage = !!contributionEnPourcentage[item.id];
     const pctMoi =
       item.depense > 0 ? (item.moiDepense / item.depense) * 100 : 0;
     const pctPartenaire = 100 - pctMoi;
-    return (
-      <View
-        key={item.id}
-        style={[
-          styles.envCard,
-          estBureauWeb && styles.envCardBureau,
-          { backgroundColor: item.couleur + "22", borderColor: "transparent" },
-        ]}
-      >
+    // Contenu partagé carte mobile / pilule bureau web (colonnes
+    // Moi | Partenaire | Commun, pleineLargeur) — jamais dupliqué.
+    const basculePartagePilule =
+      item.moiIds.length > 0 ? (
+        <TouchableOpacity
+          activeOpacity={0.7}
+          style={styles.basculePartageIcone}
+          onPress={() => basculerPartageCategorie(item.moiIds, !item.moiPartage)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={
+            item.moiPartage
+              ? `Passer ${item.nom} en personnel`
+              : `Passer ${item.nom} en commun`
+          }
+        >
+          <Ionicons
+            name={item.moiPartage ? "people-outline" : "person-outline"}
+            size={14}
+            color={C.texteMuted}
+          />
+        </TouchableOpacity>
+      ) : null;
+    const contenuCarte = (
+      <>
+        {pleineLargeur ? (
+          <EnTetePilule
+            donnees={item}
+            icone={iconePour(item.id, item.nom)}
+            onModifierIcone={() =>
+              setIconeEnEdition({ id: item.id, nom: item.nom, couleur: item.couleur })
+            }
+            droite={basculePartagePilule}
+          />
+        ) : (
+          <>
         <View style={styles.envRow}>
           <View style={styles.envNomRow}>
             <View style={[styles.envDot, { backgroundColor: item.couleur }]} />
             <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
               {item.nom}
             </Text>
-            {item.moiIds.length > 0 ? (
+            {/* Bureau web, colonnes Moi | Partenaire | Commun (pleineLargeur,
+                2026-11-28) : étiquette redondante retirée ; pour MES
+                catégories, bascule personnel/commun conservée en icône. */}
+            {pleineLargeur ? (
+              item.moiIds.length > 0 ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  style={styles.basculePartageIcone}
+                  onPress={() =>
+                    basculerPartageCategorie(item.moiIds, !item.moiPartage)
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    item.moiPartage
+                      ? `Passer ${item.nom} en personnel`
+                      : `Passer ${item.nom} en commun`
+                  }
+                >
+                  <Ionicons
+                    name={item.moiPartage ? "people-outline" : "person-outline"}
+                    size={14}
+                    color={C.texteMuted}
+                  />
+                </TouchableOpacity>
+              ) : null
+            ) : item.moiIds.length > 0 ? (
               <TouchableOpacity
                 activeOpacity={0.7}
                 style={[
@@ -649,18 +767,33 @@ export default function Budget() {
             )}
           </View>
         </View>
+        {/* RÈGLE (demande explicite du 2026-11-28, mobile + bureau) : plus
+            de jauge ni de barre de contribution — pourcentage RÉEL du
+            budget (non plafonné), et la ligne Moi / Partenaire reste
+            tapable pour basculer €/% (ancien rôle de la barre). */}
         {item.type === "Variable" && (
-          <BarreProgression
-            pourcentage={pct}
-            couleur={item.couleur}
-            couleurFond={C.separateur}
-            hauteur={6}
-          />
+          <Text
+            style={[
+              styles.envPctBudget,
+              {
+                color:
+                  item.budget > 0 && item.depense > item.budget
+                    ? C.peachText
+                    : C.texteMuted,
+              },
+            ]}
+          >
+            {item.budget > 0
+              ? `${Math.round((item.depense / item.budget) * 100)} % du budget`
+              : "Aucun budget défini"}
+          </Text>
+        )}
+          </>
         )}
         {afficherContribution && (
           <TouchableOpacity
             activeOpacity={0.7}
-            style={styles.contributionBarreFond}
+            style={styles.contributionLegendeRow}
             onPress={() =>
               setContributionEnPourcentage((prev) => ({
                 ...prev,
@@ -668,14 +801,6 @@ export default function Budget() {
               }))
             }
           >
-            <View style={{ flex: item.moiDepense, backgroundColor: couleurMoi }} />
-            <View
-              style={{ flex: item.partenaireDepense, backgroundColor: couleurPartenaire }}
-            />
-          </TouchableOpacity>
-        )}
-        {afficherContribution && (
-          <View style={styles.contributionLegendeRow}>
             <Text style={[styles.contributionLegendeTexte, { color: couleurMoi }]}>
               Moi{" "}
               {enPourcentage
@@ -688,9 +813,31 @@ export default function Budget() {
                 ? `${Math.round(pctPartenaire)}%`
                 : `${formaterMontant(item.partenaireDepense)}€`}
             </Text>
-          </View>
+          </TouchableOpacity>
+        )}
+      </>
+    );
+    return (
+      <SurvolBureau key={item.id} actif={estBureauWeb}>
+      <View
+        key={item.id}
+        style={[
+          styles.envCard,
+          estBureauWeb && !pleineLargeur && styles.envCardBureau,
+          { backgroundColor: item.couleur + "22", borderColor: "transparent" },
+          // Bureau web, colonnes : carte "pilule" (2026-11-29).
+          pleineLargeur && [styles.piluleCarteBureau, { backgroundColor: C.carte }],
+        ]}
+      >
+        {pleineLargeur ? (
+          <PiluleEnveloppe couleur={item.couleur} icone={iconePour(item.id, item.nom)}>
+            {contenuCarte}
+          </PiluleEnveloppe>
+        ) : (
+          contenuCarte
         )}
       </View>
+      </SurvolBureau>
     );
   };
 
@@ -940,6 +1087,54 @@ export default function Budget() {
     totalDepensesPrecedent !== 0
       ? (deltaDepensesTotal / Math.abs(totalDepensesPrecedent)) * 100
       : null;
+  // Bureau web (2026-11-29) : infobulles des tuiles KPI — 3 lignes tirées
+  // des MÊMES variables que les tuiles. "vs mois dernier" du Dépensé :
+  // dépenses seules du snapshot (même périmètre que la tuile, sans
+  // épargne). "Vraiment libre" = disponible − dépenses encore prévues ce
+  // mois (lignesAVenir hors entrées, même liste que la section "À venir").
+  const depensesSeulesPrecedent = snapshotMoisPrecedentTotal
+    ? totalParType(snapshotMoisPrecedentTotal.enveloppes, false)
+    : null;
+  const depensesPrevuesRestantes = lignesAVenir
+    .filter((l) => !l.estEntree)
+    .reduce((s, l) => s + l.montant, 0);
+  const infobulleDepenseBureau = [
+    `Dépensé : ${formaterMontant(totalDepenses)} €`,
+    budgetTotal > 0
+      ? `${Math.round((totalDepenses / budgetTotal) * 100)} % du budget (${formaterMontant(budgetTotal)} €)`
+      : "Aucun budget défini ce mois",
+    depensesSeulesPrecedent !== null
+      ? `vs mois dernier : ${totalDepenses - depensesSeulesPrecedent > 0 ? "+" : ""}${formaterMontant(totalDepenses - depensesSeulesPrecedent)} €`
+      : "vs mois dernier : aucun mois archivé",
+  ];
+  // Tuile Disponible : calcul complet, EXACTEMENT la formule de
+  // calculerDisponibleMaintenant (reçu − dépensé − mis de côté), puis le
+  // "vraiment libre" (− dépenses prévues restantes). Jamais un "budget"
+  // en point de départ : ce n'est pas ce que calcule la tuile.
+  const infobulleCalculDisponible: LigneCalculKpi[] = [
+    { signe: "", montant: `${formaterMontant(revenusRecusCeMois)} €`, libelle: "reçu" },
+    { signe: "−", montant: `${formaterMontant(totalDepenses)} €`, libelle: "dépensé" },
+    { signe: "−", montant: `${formaterMontant(totalEpargne)} €`, libelle: "mis de côté" },
+    {
+      signe: "=",
+      montant: `${formaterMontant(disponibleMaintenant)} €`,
+      libelle: "disponible",
+      total: true,
+    },
+    { signe: "−", montant: `${formaterMontant(depensesPrevuesRestantes)} €`, libelle: "prévu" },
+    {
+      signe: "=",
+      montant: `${formaterMontant(disponibleMaintenant - depensesPrevuesRestantes)} €`,
+      libelle: "vraiment libre",
+      total: true,
+    },
+  ];
+  const infobulleEpargneBureau = [
+    `Mis de côté : ${formaterMontant(totalEpargne)} €`,
+    revenusRecusCeMois > 0
+      ? `Taux d'épargne : ${Math.round((totalEpargne / revenusRecusCeMois) * 100)} % des revenus reçus`
+      : "Taux d'épargne : aucun revenu reçu ce mois",
+  ];
   const HISTORIQUE_MOIS_MAX_TOTAL = 6;
   const historiqueDepensesTotal = snapshotMoisPrecedentTotal
     ? objStore.historiquesMois
@@ -1251,8 +1446,8 @@ export default function Budget() {
     // RÈGLE À NE JAMAIS CASSER — garde `budget > 0` (bug P011, 2026-09-16) :
     // budget=0 est atteignable en pratique (catégorie créée/éditée sans
     // montant saisi, cf. `parseMontant(...) || 0` plus haut) — sans cette
-    // garde, `0/0*100 = NaN` se propageait jusqu'à `<BarreProgression>`.
-    const pct = env.budget > 0 ? Math.min((env.depense / env.budget) * 100, 100) : 0;
+    // garde, `0/0*100 = NaN`. Toujours appliquée au pourcentage affiché
+    // (jauge retirée le 2026-11-28).
     const estOuverte = enveloppeOuverte === env.id;
     // Seule la toute première carte affichée sert de cible au tutoriel de
     // premier lancement (id fixe "categorie") ; les autres reçoivent un id
@@ -1360,32 +1555,31 @@ export default function Budget() {
 
     const animFlash = getAnimFlash(env.id);
 
-    return (
-      <CibleTutoriel
-        key={env.id}
-        id={idCibleTutoriel}
-        onMesure={mesurerCibleTutoriel}
-        cleFocus={cleFocusTutoriel}
-        // Bureau web : la cellule de grille est ce wrapper (une View), pas
-        // la carte elle-même — cf. GrilleCategoriesBureau.
-        style={estBureauWeb ? styles.envCardBureau : undefined}
-      >
-      <Animated.View
-        style={[
-          styles.envCard,
-          {
-            backgroundColor: env.couleur + "22",
-            borderColor: animFlash.interpolate({
-              inputRange: [0, 1],
-              outputRange: ["transparent", env.couleur],
-            }),
-          },
-        ]}
-      >
+    // Contenu de la carte, partagé entre la carte mobile et la pilule
+    // bureau web (bloc coloré + icône à gauche) — jamais dupliqué.
+    const contenuCarte = (
+      <>
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={() => toggleEnveloppe(env.id)}
         >
+          {/* Bureau web (2026-11-29) : en-tête "pilule" (nom, montant +
+              %, barre 2px) — cf. components/PiluleEnveloppe.tsx. */}
+          {estBureauWeb ? (
+            <EnTetePilule
+              donnees={env}
+              icone={iconePour(env.id, env.nom)}
+              onModifierIcone={() =>
+                setIconeEnEdition({ id: env.id, nom: env.nom, couleur: env.couleur })
+              }
+              droite={
+                <Text style={[styles.chevron, { color: C.texteMuted }]}>
+                  {estOuverte ? "▾" : "▸"}
+                </Text>
+              }
+            />
+          ) : (
+            <>
           <View style={styles.envRow}>
             <View style={styles.envNomRow}>
               <View style={[styles.envDot, { backgroundColor: env.couleur }]} />
@@ -1413,13 +1607,26 @@ export default function Budget() {
               </Text>
             </View>
           </View>
+          {/* Jauge retirée (demande explicite du 2026-11-28, mobile +
+              bureau) : pourcentage RÉEL du budget, non plafonné. */}
           {env.type !== "Fixe" && (
-            <BarreProgression
-              pourcentage={pct}
-              couleur={env.couleur}
-              couleurFond={C.separateur}
-              hauteur={6}
-            />
+            <Text
+              style={[
+                styles.envPctBudget,
+                {
+                  color:
+                    env.budget > 0 && env.depense > env.budget
+                      ? C.peachText
+                      : C.texteMuted,
+                },
+              ]}
+            >
+              {env.budget > 0
+                ? `${Math.round((env.depense / env.budget) * 100)} % du budget`
+                : "Aucun budget défini"}
+            </Text>
+          )}
+            </>
           )}
           {montantMoisPrecedent !== null && deltaMoisPrecedent !== null && (
             <View style={styles.envDeltaRow}>
@@ -1668,6 +1875,7 @@ export default function Budget() {
 
                   if (ligne.source === "evenement") {
                     return (
+                      <SurvolBureau key={`evenement-${ligne.id}`} actif={estBureauWeb} variante="ligne">
                       <TouchableOpacity
                         key={`evenement-${ligne.id}`}
                         style={styles.txLigne}
@@ -1683,10 +1891,12 @@ export default function Budget() {
                       >
                         {contenu}
                       </TouchableOpacity>
+                      </SurvolBureau>
                     );
                   }
 
                   return (
+                    <SurvolBureau key={`transaction-${ligne.id}`} actif={estBureauWeb} variante="ligne">
                     <TouchableOpacity
                       key={`transaction-${ligne.id}`}
                       style={styles.txLigne}
@@ -1697,9 +1907,11 @@ export default function Budget() {
                     >
                       {contenu}
                     </TouchableOpacity>
+                    </SurvolBureau>
                   );
                 })}
                 {lignesAVenirCategorie.map((ligne) => (
+                  <SurvolBureau key={`avenir-${ligne.id}`} actif={estBureauWeb} variante="ligne">
                   <TouchableOpacity
                     key={`avenir-${ligne.id}`}
                     style={[styles.txLigne, { opacity: 0.6 }]}
@@ -1745,6 +1957,7 @@ export default function Budget() {
                       - {formaterMontant(ligne.montant)} €
                     </Text>
                   </TouchableOpacity>
+                  </SurvolBureau>
                 ))}
               </>
             )}
@@ -1761,7 +1974,46 @@ export default function Budget() {
             )}
           </View>
         )}
+      </>
+    );
+    return (
+      <CibleTutoriel
+        key={env.id}
+        id={idCibleTutoriel}
+        onMesure={mesurerCibleTutoriel}
+        cleFocus={cleFocusTutoriel}
+        // Bureau web : la cellule de grille est ce wrapper (une View), pas
+        // la carte elle-même — cf. GrilleCategoriesBureau.
+        style={estBureauWeb ? styles.envCardBureau : undefined}
+      >
+      <SurvolBureau actif={estBureauWeb}>
+      <Animated.View
+        style={[
+          styles.envCard,
+          estBureauWeb && [styles.piluleCarteBureau, { backgroundColor: C.carte }],
+          {
+            ...(estBureauWeb ? null : { backgroundColor: env.couleur + "22" }),
+            borderColor: animFlash.interpolate({
+              inputRange: [0, 1],
+              outputRange: ["transparent", env.couleur],
+            }),
+          },
+          // Bureau web : mise en évidence "budget restant" (tuile
+          // Disponible), 2,5 s.
+          surbrillanceRestant &&
+            env.type === "Variable" &&
+            env.budget - env.depense > 0 && { borderColor: "#1D9E75" },
+        ]}
+      >
+        {estBureauWeb ? (
+          <PiluleEnveloppe couleur={env.couleur} icone={iconePour(env.id, env.nom)}>
+            {contenuCarte}
+          </PiluleEnveloppe>
+        ) : (
+          contenuCarte
+        )}
       </Animated.View>
+      </SurvolBureau>
       </CibleTutoriel>
     );
   };
@@ -1775,11 +2027,16 @@ export default function Budget() {
   // positionAutresDepenses (onLayout) reste juste en bureau web : la
   // rangée 2 colonnes est le premier enfant du ScrollView, donc un y
   // mesuré dans la colonne de droite = y dans le contenu scrollé.
-  const rendreColonneCategories = () => (
+  // Bureau web (2026-11-28) : hero rendu en pleine largeur AU-DESSUS des 2
+  // colonnes, pour que "Entrées d'argent" (colonne de droite) s'aligne sur
+  // les catégories ; mobile : rendu dans la colonne, comme avant.
+  const rendreHeroBudget = () => (
         <>
+        <SurvolBureau actif={estBureauWeb}>
         <View
           style={[
             styles.heroCard,
+            estBureauWeb && styles.heroCardBureau,
             theme === "sombre"
               ? {
                   backgroundColor: C.carte,
@@ -1797,7 +2054,12 @@ export default function Budget() {
                 },
           ]}
         >
-          <View style={styles.sectionTitleAvecInfo}>
+          <View
+            style={[
+              styles.sectionTitleAvecInfo,
+              styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+            ]}
+          >
             <Text
               style={[
                 styles.heroLabel,
@@ -1819,6 +2081,7 @@ export default function Budget() {
             valeur={totalDepensesEtImmobilise}
             style={[
               styles.heroAmount,
+              estBureauWeb && styles.heroAmountBureau,
               { color: theme === "sombre" ? "#FFFFFF" : C.texte },
             ]}
           />
@@ -1826,7 +2089,12 @@ export default function Budget() {
               (une carte "Dépenses actuelles" répétait le grand chiffre), et
               le budget mensuel affiché à DROITE de son montant, sur la même
               ligne (plus de ligne "/ X € budget mensuel" séparée). */}
-          <View style={styles.cartesMaintenant}>
+          <View
+            style={[
+              styles.cartesMaintenant,
+              estBureauWeb && styles.cartesMaintenantBureau,
+            ]}
+          >
             <View
               style={[
                 styles.carteMaintenant,
@@ -2069,11 +2337,161 @@ export default function Budget() {
             )}
           </View>
         </View>
+        </SurvolBureau>
+        </>
+  );
+  // RÈGLE (2026-11-28, demande explicite) : bureau web, vue SOLO —
+  // disposition d'Aperçu (cf. plus bas) : Entrées d'argent (reçues ET
+  // attendues, mêmes lignes qu'Aperçu via entreesAffichables), Dépenses
+  // (grille de catégories existante), Objectifs (actifs). Aucune enveloppe
+  // hors de ces sections : la liste "Entrées reçues" n'est plus rendue dans
+  // ce mode. Mobile et vue partagée : inchangés.
+  const organisationSoloBureau = estBureauWeb && !affichagePartage;
+  const rendreSectionEntreesBureau = () => {
+    const lignes = [
+      ...entreesRecues.map((env) => ({ env, recue: true })),
+      ...entreesAVenir.map((env) => ({ env, recue: false })),
+    ];
+    return (
+      <>
+        <View
+          style={[
+            styles.sectionTitleAvecInfo,
+            styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+          ]}
+        >
+          <Text
+            style={[
+              styles.sectionTitle,
+              estBureauWeb && styles.sectionTitleBureau,
+              { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
+            ]}
+          >
+            ENTRÉES D&apos;ARGENT
+          </Text>
+          <InfoBulle
+            titre="Entrées d'argent"
+            texte="Une catégorie de type Entrée d'argent s'additionne à ton Budget au lieu de s'en soustraire, contrairement à une catégorie de dépense classique."
+          />
+        </View>
+        {lignes.length === 0 ? (
+          <Text style={[styles.sousTitre, { color: C.texteMuted, marginBottom: 12 }]}>
+            Aucune entrée d&apos;argent ce mois-ci.
+          </Text>
+        ) : (
+          <GrilleCategoriesBureau actif>
+            {lignes.map(({ env, recue }) => (
+              <SurvolBureau key={env.id} actif>
+                {/* Carte "pilule" (2026-11-29) : entrée = montant en vert
+                    (reçu) ou prévu, jamais de barre (P082). */}
+                <View
+                  style={[
+                    styles.envCard,
+                    styles.envCardBureau,
+                    styles.piluleCarteBureau,
+                    { backgroundColor: C.carte, borderColor: "transparent" },
+                  ]}
+                >
+                  <PiluleEnveloppe couleur={env.couleur} icone={iconePour(env.id, env.nom)}>
+                    <EnTetePilule
+                      donnees={{ ...env, depense: recue ? env.depense : 0 }}
+                      icone={iconePour(env.id, env.nom)}
+                      onModifierIcone={() =>
+                        setIconeEnEdition({ id: env.id, nom: env.nom, couleur: env.couleur })
+                      }
+                    />
+                  </PiluleEnveloppe>
+                </View>
+              </SurvolBureau>
+            ))}
+          </GrilleCategoriesBureau>
+        )}
+      </>
+    );
+  };
+  // Bureau web (2026-11-29) : projection d'un objectif révélée au survol
+  // (utils/projectionObjectif.ts) — teal en route/atteint, ambre en retard.
+  const survolObjectif = (id: string) => {
+    const o = objStore.objectifs.find((x) => x.id === id);
+    const p = o ? projectionObjectif(o, objStore.historiquesMois, aujourdhui, formaterMontant) : null;
+    if (!p) return null;
+    return {
+      texte: p.texte,
+      couleur:
+        p.etat === "en-retard" ? "#D47C3A" : p.etat === "inconnu" ? C.texteMuted : "#1D9E75",
+    };
+  };
+  const rendreSectionObjectifsBureau = () => {
+    // Objectifs atteints/clôturés masqués (utils/objectifsEnCours.ts).
+    const objectifs = objStore.objectifs.filter(estObjectifEnCours);
+    if (objectifs.length === 0) return null;
+    return (
+      <>
+        <View
+          style={[
+            styles.sectionTitleAvecInfo,
+            { marginTop: 8 },
+            styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+          ]}
+        >
+          <Text
+            style={[
+              styles.sectionTitle,
+              estBureauWeb && styles.sectionTitleBureau,
+              { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
+            ]}
+          >
+            OBJECTIFS
+          </Text>
+        </View>
+        <GrilleCategoriesBureau actif>
+          {objectifs.map((o) => {
+            const projection = survolObjectif(o.id);
+            return (
+            <SurvolBureau key={o.id} actif>
+              <View
+                style={[
+                  styles.envCard,
+                  styles.envCardBureau,
+                  { backgroundColor: o.couleur + "22", borderColor: "transparent" },
+                ]}
+              >
+                <LigneSurvolInline
+                  actif
+                  texte={projection?.texte ?? null}
+                  couleur={projection?.couleur ?? C.texteMuted}
+                >
+                <View style={styles.envRow}>
+                  <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
+                    {o.nom}
+                  </Text>
+                  <Text style={[styles.envMontant, { color: o.couleur }]}>
+                    {formaterMontant(o.actuel)} € / {formaterMontant(o.cible)} €
+                  </Text>
+                </View>
+                <Text style={[styles.envPctBudget, { color: C.texteMuted, marginTop: 0 }]}>
+                  {o.cible > 0
+                    ? `${Math.round((o.actuel / o.cible) * 100)} % de l'objectif`
+                    : "Objectif sans montant cible"}
+                </Text>
+                </LigneSurvolInline>
+              </View>
+            </SurvolBureau>
+            );
+          })}
+        </GrilleCategoriesBureau>
+      </>
+    );
+  };
+  const rendreColonneCategories = (avecHero: boolean = true) => (
+        <>
+        {avecHero && rendreHeroBudget()}
 
         {depenseDominante && depenseDominante.depense > 0 && (
           <View
             style={[
               styles.insightBanner,
+              estBureauWeb && styles.insightBannerBureau,
               { backgroundColor: C.carte, borderColor: C.carteBorder },
             ]}
           >
@@ -2085,11 +2503,15 @@ export default function Budget() {
           </View>
         )}
 
-        <View style={styles.sectionHeader}>
+        <View
+          ref={refListeCategories}
+          style={[styles.sectionHeader, styleSeparateurSectionBureau(estBureauWeb, C.carteBorder)]}
+        >
           <View style={styles.sectionTitreEtTri}>
             <Text
               style={[
                 styles.sectionTitle,
+                estBureauWeb && styles.sectionTitleBureau,
                 { color: C.texteMuted, marginBottom: 0, marginTop: 0 },
               ]}
             >
@@ -2142,6 +2564,23 @@ export default function Budget() {
           </CibleTutoriel>
         </View>
 
+        {/* Bureau web, vue solo (2026-11-28) : même ordre qu'Aperçu sous
+            l'en-tête Catégories — Entrées d'argent, puis Dépenses. */}
+        {organisationSoloBureau && (
+          <>
+            {rendreSectionEntreesBureau()}
+            <Text
+              style={[
+                styles.sectionTitle,
+                styles.sectionTitleBureau,
+                { color: C.texteMuted, marginTop: 8 },
+              ]}
+            >
+              DÉPENSES
+            </Text>
+          </>
+        )}
+
         {/* RÈGLE À NE JAMAIS CASSER — CLÔT P016/P035 (AUDIT_V1.md,
             2026-09-18) : `objStore.enveloppes`/`transactions` valent `[]`
             aussi bien pour un compte réellement neuf que pour N'IMPORTE
@@ -2189,8 +2628,41 @@ export default function Budget() {
             </Text>
           </View>
         ) : (
+          <>
           <GrilleCategoriesBureau actif={estBureauWeb}>
-            {paiementsDuMois.map((p) => (
+            {/* Vue partagée bureau web : aucune carte hors des 3 colonnes. */}
+            {!(estBureauWeb && affichagePartage) && paiementsDuMois.map((p) => (
+              estBureauWeb ? (
+                // Carte "pilule" bureau web (2026-11-29) : dépense fixe
+                // réglée = "✓ montant" en vert, sans barre.
+                <SurvolBureau key={`paye-${p.id}`} actif>
+                  <View
+                    style={[
+                      styles.envCard,
+                      styles.envCardBureau,
+                      styles.piluleCarteBureau,
+                      { backgroundColor: C.carte, borderColor: "transparent" },
+                    ]}
+                  >
+                    <PiluleEnveloppe
+                      couleur={p.couleur}
+                      icone={iconePour(p.enveloppeId, p.nom)}
+                    >
+                      <EnTetePilule
+                        donnees={{
+                          nom: p.nom,
+                          type: "Fixe",
+                          depense: p.montant,
+                          budget: p.montant,
+                          payee: true,
+                        }}
+                        icone={iconePour(p.enveloppeId, p.nom)}
+                      />
+                    </PiluleEnveloppe>
+                  </View>
+                </SurvolBureau>
+              ) : (
+              <SurvolBureau key={`paye-${p.id}`} actif={estBureauWeb}>
               <View
                 key={`paye-${p.id}`}
                 style={[
@@ -2203,25 +2675,29 @@ export default function Budget() {
                   <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
                     {p.nom}
                   </Text>
+                  {/* Dépense fixe (2026-11-28) : montant seul, jamais de
+                      jauge ni de "X € / X €". */}
                   <Text style={[styles.envMontant, { color: p.couleur }]}>
-                    {formaterMontant(p.montant)} € / {formaterMontant(p.montant)} €
+                    {formaterMontant(p.montant)} €
                   </Text>
                 </View>
-                <View style={[styles.envBarBg, { backgroundColor: C.separateur }]}>
-                  <View
-                    style={[
-                      styles.envBarFill,
-                      { width: "100%", backgroundColor: p.couleur },
-                    ]}
-                  />
-                </View>
               </View>
+              </SurvolBureau>
+              )
             ))}
 
             {affichagePartage
-              ? categoriesFusionneesTriees.map(renderCarteCategoriePartagee)
+              ? // Bureau web : catégories dans les 3 colonnes ci-dessous.
+                !estBureauWeb &&
+                categoriesFusionneesTriees.map((item) =>
+                  renderCarteCategoriePartagee(item),
+                )
               : categoriesAffichesTriees.map(renderCarteCategorie)}
           </GrilleCategoriesBureau>
+          {/* Bureau web, vue partagée : catégories en 3 colonnes PLEINE
+              LARGEUR, rendues sous la rangée à 2 colonnes (cf.
+              colonnesPartageBudget plus bas). */}
+          </>
         )}
 
         {/* RÈGLE : décision produit du 2026-09-18 (P052, suppression douce)
@@ -2239,10 +2715,18 @@ export default function Budget() {
         <>
         {entreesRecues.length > 0 && (
           <>
-            <View style={[styles.sectionTitleAvecInfo, { marginTop: 20 }]}>
+            <View
+              style={[
+                styles.sectionTitleAvecInfo,
+                // Bureau web : en tête de colonne, aligné sur les catégories.
+                { marginTop: estBureauWeb ? 0 : 20 },
+                styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+              ]}
+            >
               <Text
                 style={[
                   styles.sectionTitle,
+                  estBureauWeb && styles.sectionTitleBureau,
                   { color: C.texteMuted, marginTop: 0, marginBottom: 0 },
                 ]}
               >
@@ -2254,6 +2738,7 @@ export default function Budget() {
               />
             </View>
             {entreesRecues.map((env) => (
+              <SurvolBureau key={env.id} actif={estBureauWeb}>
               <View
                 key={env.id}
                 style={[
@@ -2272,6 +2757,7 @@ export default function Budget() {
                   </Text>
                 </View>
               </View>
+              </SurvolBureau>
             ))}
           </>
         )}
@@ -2288,11 +2774,14 @@ export default function Budget() {
             <Text
               style={[
                 styles.sectionTitle,
+                estBureauWeb && styles.sectionTitleBureau,
                 { color: C.texteMuted, marginTop: 8 },
+                styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
               ]}
             >
               AUTRES DÉPENSES
             </Text>
+            <SurvolBureau actif={estBureauWeb}>
             <View
               style={[
                 styles.envCard,
@@ -2318,6 +2807,7 @@ export default function Budget() {
                 </View>
               ))}
             </View>
+            </SurvolBureau>
           </View>
         )}
         </>
@@ -2325,7 +2815,12 @@ export default function Budget() {
   const rendreBlocAVenir = () => (
         <>
         <Text
-          style={[styles.sectionTitle, { color: C.texteMuted, marginTop: 8 }]}
+          style={[
+            styles.sectionTitle,
+            estBureauWeb && styles.sectionTitleBureau,
+            { color: C.texteMuted, marginTop: 8 },
+            styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+          ]}
         >
           À VENIR CE MOIS-CI
         </Text>
@@ -2413,6 +2908,7 @@ export default function Budget() {
 
             if (ligne.source === "evenement") {
               return (
+                <SurvolBureau key={ligne.id} actif={estBureauWeb}>
                 <TouchableOpacity
                   key={ligne.id}
                   style={[
@@ -2431,6 +2927,7 @@ export default function Budget() {
                 >
                   {contenu}
                 </TouchableOpacity>
+                </SurvolBureau>
               );
             }
 
@@ -2447,6 +2944,7 @@ export default function Budget() {
             // utilisée pour naviguer vers ce même onglet.
             if (ligne.source === "envelope" && ligne.estEntree) {
               return (
+                <SurvolBureau key={ligne.id} actif={estBureauWeb}>
                 <TouchableOpacity
                   key={ligne.id}
                   style={[
@@ -2463,10 +2961,12 @@ export default function Budget() {
                 >
                   {contenu}
                 </TouchableOpacity>
+                </SurvolBureau>
               );
             }
 
             return (
+              <SurvolBureau key={ligne.id} actif={estBureauWeb}>
               <View
                 key={ligne.id}
                 style={[
@@ -2476,6 +2976,7 @@ export default function Budget() {
               >
                 {contenu}
               </View>
+              </SurvolBureau>
             );
           })
         )}
@@ -2487,8 +2988,36 @@ export default function Budget() {
   // second appel dupliquerait l'avertissement react-hooks/refs déjà connu
   // de renderCarteCategorie (getAnimFlash lit une ref).
   const colonneCategories = moisAffiche.estActuel
-    ? rendreColonneCategories()
+    ? rendreColonneCategories(!estBureauWeb)
     : null;
+
+  // Bureau web, vue partagée (révision du 2026-11-28) : Commun | Moi |
+  // Partenaire sur TOUTE la largeur du contenu (3 colonnes, gap 12), avec
+  // en-têtes Moi | Partenaire | Commun comme Aperçu — cf.
+  // components/ColonnesPartageBureau.tsx. Mêmes cartes
+  // (renderCarteCategoriePartagee), même liste triée, même regroupement.
+  // Même sélection qu'Aperçu (catégories actives ce mois-ci, tri choisi par
+  // l'utilisateur) — cf. enveloppesTriees dans app/(tabs)/index.tsx.
+  const categoriesPartageColonnes = [...categoriesFusionnees]
+    .filter((e) => estCategorieActiveCeMois(e, ANNEE_ACTUELLE, MOIS_ACTUEL))
+    .sort((a, b) => {
+      if (triCategories === "alpha") return a.nom.localeCompare(b.nom, "fr");
+      return triCategories === "montantAsc"
+        ? a.depense - b.depense
+        : b.depense - a.depense;
+    });
+  const colonnesPartageBudget =
+    estBureauWeb && affichagePartage && donneesPartenaire ? (
+      <ColonnesPartageBureau
+        elements={categoriesPartageColonnes}
+        rendreCarte={(item) => renderCarteCategoriePartagee(item, true)}
+        objectifsMoi={objStore.objectifs.filter(estObjectifEnCours)}
+        survolObjectif={survolObjectif}
+        prenomPartenaire={membrePartenaire?.prenom || "Partenaire"}
+        couleurMoi={couleurMoi}
+        couleurPartenaire={couleurPartenaire}
+      />
+    ) : null;
 
   return (
     <View
@@ -2501,16 +3030,26 @@ export default function Budget() {
       {/* Bureau web : header + contenu plafonnés à 1200px et centrés ;
           mobile : simple fragment (cf. components/ConteneurLargeurBureau). */}
       <ConteneurLargeurBureau actif={estBureauWeb} etirer>
+      {/* Bureau web : tailles exactes (en-tête compact), cf. EchelleBureauContext. */}
+      <TaillesExactes>
       <View
         style={[
           styles.header,
-          estBureauWeb && styles.headerBureau,
+          estBureauWeb && [styles.headerBureau, { borderBottomColor: C.carteBorder }],
           { backgroundColor: C.fondPage },
         ]}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View>
-          <Text style={[styles.titre, { color: C.texte }]}>Budget</Text>
+          <Text
+            style={[
+              styles.titre,
+              estBureauWeb && styles.titreBureau,
+              { color: C.texte },
+            ]}
+          >
+            Budget
+          </Text>
           <CibleTutoriel
             id="mois"
             onMesure={mesurerCibleTutoriel}
@@ -2560,7 +3099,10 @@ export default function Budget() {
         </View>
         <SwitcherEspacePartage />
         </View>
+        {/* Bureau web : bascule clair/sombre, à droite (2026-11-29). */}
+        {estBureauWeb && <BoutonThemeBureau />}
       </View>
+      </TaillesExactes>
 
 
       {!moisAffiche.estActuel ? (
@@ -2594,16 +3136,94 @@ export default function Budget() {
         }
       >
         {estBureauWeb ? (
+          <>
+          {/* Bandeau KPI (résumé, mois actuel uniquement — cette branche
+              n'existe que pour lui) — les blocs détaillés restent dessous,
+              cf. RÈGLE dans components/BandeauKpiBureau.tsx. Mêmes
+              variables que le hero (totalDepenses, disponibleMaintenant,
+              totalEpargne = argent immobilisé du mois). */}
+          <BandeauKpiBureau
+            tuiles={[
+              {
+                cle: "depense",
+                libelle: "Dépensé",
+                accent: ACCENTS_KPI.rouge,
+                icone: "ArrowDownCircle",
+                onPress: () => defilerVers(refListeCategories),
+                libelleAccessible: "Dépensé — aller à la liste des catégories",
+                infobulle: infobulleDepenseBureau,
+                valeur: `${formaterMontant(totalDepenses)} €`,
+                detail: `sur ${formaterMontant(budgetTotal)} € de budget`,
+              },
+              {
+                cle: "disponible",
+                libelle: "Disponible",
+                valeur: `${formaterMontant(disponibleMaintenant)} €`,
+                // Teal ; rouge si négatif.
+                accent:
+                  disponibleMaintenant < 0 ? ACCENTS_KPI.rouge : ACCENTS_KPI.teal,
+                icone: "Wallet",
+                onPress: montrerCategoriesAvecRestant,
+                infobulleCalcul: infobulleCalculDisponible,
+                libelleAccessible: "Disponible — montrer les catégories avec du budget restant",
+                detail: "Disponible maintenant",
+              },
+              {
+                cle: "epargne",
+                libelle: "Épargné ce mois",
+                accent: ACCENTS_KPI.violet,
+                icone: "PiggyBank",
+                valeur: `${formaterMontant(totalEpargne)} €`,
+                detail: "Épargne et objectifs",
+                infobulle: infobulleEpargneBureau,
+              },
+            ]}
+          />
+          {rendreHeroBudget()}
+          {colonnesPartageBudget ? (
+            // RÈGLE (2026-11-28, demande explicite) : vue partagée bureau
+            // web = MÊME structure qu'Aperçu — en-tête Catégories (tri,
+            // ajout), puis Moi | Partenaire | Commun (entrées → dépenses →
+            // objectifs) sur toute la largeur : aucune enveloppe hors d'un
+            // groupe (plus de liste "Entrées reçues" en doublon, plus de
+            // carte "payée" isolée). "À venir" et "Autres dépenses" restent
+            // dessous, côte à côte : ce sont des échéanciers, pas des
+            // groupes d'enveloppes.
+            <>
+              {colonneCategories}
+              {colonnesPartageBudget}
+              <LigneBureau actif>
+                <CelluleBureau actif>{rendreBlocAVenir()}</CelluleBureau>
+                <CelluleBureau actif>{rendreBlocAutresDepenses()}</CelluleBureau>
+              </LigneBureau>
+            </>
+          ) : organisationSoloBureau ? (
+            // RÈGLE (révision du 2026-11-28, demande explicite) : vue solo
+            // bureau web = MÊME disposition qu'Aperçu — pleine largeur,
+            // en-tête Catégories puis Entrées d'argent puis Dépenses en
+            // grilles de 2 cartes par ligne (même style de carte), plus de
+            // découpage en 3 colonnes. "À venir ce mois-ci" juste AVANT la
+            // grille des enveloppes ; Objectifs puis "Autres dépenses"
+            // ensuite.
+            <>
+              {rendreBlocAVenir()}
+              {colonneCategories}
+              {rendreSectionObjectifsBureau()}
+              {rendreBlocAutresDepenses()}
+            </>
+          ) : (
           <View style={styles.bureauDeuxColonnes}>
             <View style={styles.bureauColonneGauche}>
               {colonneCategories}
             </View>
             <View style={styles.bureauColonneDroite}>
-              {rendreBlocAVenir()}
               {rendreBlocEntreesRecues()}
+              {rendreBlocAVenir()}
               {rendreBlocAutresDepenses()}
             </View>
           </View>
+          )}
+          </>
         ) : (
           <>
             {colonneCategories}
@@ -2617,6 +3237,20 @@ export default function Budget() {
       </ScrollView>
       )}
       </ConteneurLargeurBureau>
+
+      {/* Bureau web : choix manuel d'icône d'une carte "pilule". */}
+      {estBureauWeb && (
+        <ModaleChoixIcone
+          visible={iconeEnEdition !== null}
+          couleur={iconeEnEdition?.couleur ?? C.accent}
+          nom={iconeEnEdition?.nom ?? ""}
+          onFermer={() => setIconeEnEdition(null)}
+          onChoisir={(icone) => {
+            if (iconeEnEdition) choisirIcone(iconeEnEdition.id, icone);
+            setIconeEnEdition(null);
+          }}
+        />
+      )}
 
       {Platform.OS === "ios" && (
         <InputAccessoryView nativeID={ACCESSORY_ID}>
@@ -2655,6 +3289,7 @@ export default function Budget() {
             style={[
               styles.modalOverlayTouch,
               estTablette && styles.modalOverlayTouchTablette,
+              estBureauWeb && styles.modalOverlayTouchBureau,
             ]}
             activeOpacity={1}
             onPress={fermerModalAjoutAvecSauvegarde}
@@ -2664,6 +3299,7 @@ export default function Budget() {
                 styles.modalCard,
                 { backgroundColor: C.carte },
                 styleModaleTablette(estTablette),
+                estBureauWeb && styles.modalCardBureau,
               ]}
               activeOpacity={1}
               onPress={() => {}}
@@ -2939,6 +3575,7 @@ export default function Budget() {
           style={[
               styles.modalOverlayTouch,
               estTablette && styles.modalOverlayTouchTablette,
+              estBureauWeb && styles.modalOverlayTouchBureau,
             ]}
           activeOpacity={1}
           onPress={() => setGestionEvenement(null)}
@@ -2948,6 +3585,7 @@ export default function Budget() {
               styles.modalCard,
               { backgroundColor: C.carte, paddingBottom: 26 },
               styleModaleTablette(estTablette),
+              estBureauWeb && styles.modalCardBureau,
             ]}
             activeOpacity={1}
             onPress={() => {}}
@@ -3038,6 +3676,7 @@ export default function Budget() {
           style={[
               styles.modalOverlayTouch,
               estTablette && styles.modalOverlayTouchTablette,
+              estBureauWeb && styles.modalOverlayTouchBureau,
             ]}
           activeOpacity={1}
           onPress={() => setModalMoisVisible(false)}
@@ -3047,6 +3686,7 @@ export default function Budget() {
                 styles.modalCard,
                 { backgroundColor: C.carte },
                 styleModaleTablette(estTablette),
+                estBureauWeb && styles.modalCardBureau,
               ]}
             activeOpacity={1}
             onPress={() => {}}
@@ -3118,12 +3758,24 @@ const styles = StyleSheet.create({
   // Bureau web uniquement : marges plus larges, pas de barre de statut à
   // dégager (marginTop 60 mobile).
   containerBureau: { paddingHorizontal: 32 },
-  headerBureau: { marginTop: 24 },
+  // Bureau web (2026-11-28, direction "web") : en-tête compact (≤ 56px),
+  // séparé du contenu par une bordure (couleur posée au site d'appel).
+  headerBureau: {
+    marginTop: 8,
+    marginBottom: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    alignItems: "center",
+  },
+  // Bureau web : titre d'en-tête 16px / 600 (tailles exactes).
+  titreBureau: { fontSize: 16, fontWeight: "600", letterSpacing: 0 },
+  sousTitreBureau: { fontSize: 12.5, marginTop: 0 },
   // Bureau web uniquement (cf. RÈGLE "BLOCS DE BUDGET RÉORGANISÉS").
   bureauDeuxColonnes: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 24,
+    // Densité bureau (2026-11-28) : 24 → 12.
+    gap: 12,
   },
   bureauColonneGauche: { flex: 2, minWidth: 0 },
   bureauColonneDroite: { flex: 1, minWidth: 260 },
@@ -3134,7 +3786,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "flex-start",
   },
-  envCardBureau: { width: "48%" },
+  // 49 % (2026-11-28, densité) : ~12px entre les 2 colonnes de la grille.
+  envCardBureau: { width: "49%" },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -3158,6 +3811,11 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   heroAmount: { fontSize: 50, fontWeight: "700", marginBottom: 4 },
+  // Bureau web (2026-11-28) : hero compact sous le bandeau KPI, plus
+  // l'élément dominant (24 → ~17px via la courbe typographique bureau).
+  heroCardBureau: { borderRadius: 16, marginBottom: 12 },
+  heroAmountBureau: { fontSize: 24, marginBottom: 2 },
+  cartesMaintenantBureau: { marginTop: 8, marginBottom: 8 },
   cartesMaintenant: { flexDirection: "row", gap: 10, marginTop: 12, marginBottom: 16 },
   carteMaintenant: {
     flex: 1,
@@ -3201,6 +3859,8 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
   },
   insightTexte: { flex: 1, fontSize: 13, lineHeight: 19 },
+  // Bureau web : espacement entre cartes à 12 (densité, 2026-11-28).
+  insightBannerBureau: { padding: 12, marginBottom: 12 },
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -3214,6 +3874,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     marginTop: 4,
   },
+  // Bureau web (2026-11-28) : titres de section 12.5px, 600, majuscules,
+  // espacement 0.05em (déjà en majuscules dans le JSX).
+  sectionTitleBureau: { fontSize: 12.5, fontWeight: "600", letterSpacing: 0.6 },
   sectionTitreEtTri: { flexDirection: "row", alignItems: "center", gap: 10 },
   triBouton: { flexDirection: "row", alignItems: "center", gap: 3 },
   triTexte: { fontSize: 11, fontWeight: "600" },
@@ -3226,6 +3889,9 @@ const styles = StyleSheet.create({
   },
   btnAjouterTexte: { fontSize: 12, fontWeight: "700" },
   envCard: { borderRadius: 16, padding: 18, marginBottom: 10, borderWidth: 2 },
+  // Bureau web (2026-11-29) : carte "pilule" (bloc coloré pleine hauteur à
+  // gauche, coins arrondis rognés), cf. components/PiluleEnveloppe.tsx.
+  piluleCarteBureau: { padding: 0, borderRadius: 12, overflow: "hidden" },
   envRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -3244,13 +3910,10 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   badgePartageMiniTexte: { fontSize: 9, fontWeight: "700", color: "#FFFFFF" },
-  contributionBarreFond: {
-    flexDirection: "row",
-    height: 5,
-    borderRadius: 3,
-    overflow: "hidden",
-    marginTop: 6,
-  },
+  envPctBudget: { fontSize: 12, fontWeight: "600", marginTop: 6 },
+  // Bureau web, colonnes de la vue partagée : bascule personnel/commun en
+  // icône seule (étiquette retirée).
+  basculePartageIcone: { paddingHorizontal: 4, paddingVertical: 2 },
   contributionLegendeRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -3401,6 +4064,17 @@ const styles = StyleSheet.create({
   // app/(tabs)/index.tsx.
   modalOverlayTouchTablette: {
     alignItems: "center",
+  },
+  // Bureau web (2026-11-28) : modales centrées à l'écran (plus de
+  // bottom-sheet), largeur min(680px, 90 %), hauteur selon le contenu
+  // (plafonnée à 90 %) — sauf une modale qui impose déjà sa propre hauteur
+  // fixe (ScrollView flex: 1, cf. RÈGLE à son site), conservée telle quelle.
+  modalOverlayTouchBureau: { justifyContent: "center", padding: 24 },
+  modalCardBureau: {
+    width: 680,
+    maxWidth: "90%",
+    borderRadius: 20,
+    maxHeight: "90%",
   },
   modalCard: {
     borderTopLeftRadius: 26,

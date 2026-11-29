@@ -1,9 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Modal, StyleSheet, TouchableOpacity } from "react-native";
+import { BulleSurvol } from "../components/BulleSurvol";
 import { useAccessibilite } from "./AccessibiliteContext";
 import { Text } from "./Texte";
 import { useTheme } from "./ThemeContext";
+import { useEstBureauWeb } from "./useTablette";
 
 export function InfoBulle({
   titre,
@@ -19,9 +21,13 @@ export function InfoBulle({
   const { couleurs: C } = useTheme();
   const { reduireAnimations } = useAccessibilite();
   const [visible, setVisible] = useState(false);
+  // Bureau web (2026-11-28) : bulle au survol, sans clic (la modale ne
+  // s'ouvre jamais — onPress désactivé par BulleSurvol). Mobile : inchangé.
+  const estBureauWeb = useEstBureauWeb();
 
   return (
     <>
+      <BulleSurvol actif={estBureauWeb} titre={titre} texte={texte}>
       <TouchableOpacity
         onPress={() => setVisible(true)}
         activeOpacity={0.6}
@@ -35,6 +41,7 @@ export function InfoBulle({
           color={couleur ?? C.texteMuted}
         />
       </TouchableOpacity>
+      </BulleSurvol>
       <Modal
         visible={visible}
         transparent

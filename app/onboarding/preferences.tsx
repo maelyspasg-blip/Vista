@@ -23,6 +23,8 @@ import { Text } from "../Texte";
 import { TextInput } from "../TexteInput";
 import { useTheme } from "../ThemeContext";
 import { OnboardingEtape } from "../../components/OnboardingEtape";
+import { BulleSurvol } from "../../components/BulleSurvol";
+import { useEstBureauWeb } from "../useTablette";
 import { couleursInterrupteur } from "../../utils/couleursInterrupteur";
 import { remplacerSansHistorique } from "../../utils/navigationRacine";
 
@@ -107,6 +109,8 @@ export default function Preferences() {
   const router = useRouter();
   const objStore = useObjectifs();
   const { couleurs: C } = useTheme();
+  // Bureau web : infobulles au survol (components/BulleSurvol).
+  const estBureauWeb = useEstBureauWeb();
 
   const [etapeIndex, setEtapeIndex] = useState(0);
   const [salaire, setSalaire] = useState("");
@@ -716,6 +720,12 @@ export default function Preferences() {
                     })}
                   </View>
                   {/* Bulle d'info (demande du 2026-10-10). */}
+                  {/* Bureau web : bulle au survol (cf. components/BulleSurvol). */}
+                  <BulleSurvol
+                    actif={estBureauWeb}
+                    titre={"Fixe ou Variable ?"}
+                    texte={"Une dépense Fixe a toujours le même montant chaque mois — comme ton loyer (700 €) ou ton abonnement Netflix (13 €).\n\nUne dépense Variable change d'un mois à l'autre — comme tes courses ou tes sorties restaurant."}
+                  >
                   <TouchableOpacity
                     onPress={() =>
                       Alert.alert(
@@ -735,6 +745,7 @@ export default function Preferences() {
                       color={C.texteMuted}
                     />
                   </TouchableOpacity>
+                  </BulleSurvol>
                 </View>
                 <View style={styles.ligneRepeteRow}>
                   <Text style={[styles.ligneRepeteTexte, { color: C.texte }]}>

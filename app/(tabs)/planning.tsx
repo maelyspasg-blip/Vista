@@ -28,7 +28,14 @@ import {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { Calendar } from "react-native-calendars";
-import { moisComptageEffectif } from "../../utils/budget";
+import {
+  calculerDisponibleMaintenant,
+  calculerResteEstimeCourant,
+  entreesAffichablesDuMois,
+  moisComptageEffectif,
+  revenusDuMoisHero,
+} from "../../utils/budget";
+import { bornerGauche, InfobulleSombre } from "../../components/InfobulleSombre";
 import { ColorPicker, PALETTE_COULEURS } from "../ColorPicker";
 import { couleurLaPlusDistincte } from "../../utils/couleurs";
 import { usePagerSwipe } from "../PagerSwipeContext";
@@ -55,6 +62,7 @@ import { useGuest } from "../GuestContext";
 import { bloquerSiInvite } from "../guestGate";
 import { BoutonPrincipal } from "../BoutonPrincipal";
 import { Text } from "../Texte";
+import { TaillesExactes } from "../EchelleBureauContext";
 import { TextInput } from "../TexteInput";
 import { CibleTutoriel, useCiblesTutoriel } from "../CibleTutoriel";
 import { EtapeTutoriel, TutorielOverlay } from "../TutorielOverlay";
@@ -62,6 +70,8 @@ import { useTutoriel } from "../TutorielContext";
 import { FrequenceEvenement, genererOccurrencesEvenement } from "../../utils/evenements";
 import { getJoursFeries } from "../../utils/joursFeries";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
+import { SurvolBureau } from "../../components/SurvolBureau";
 import { useEspacePartage } from "../EspacePartageContext";
 import {
   EvenementPartenaire,
@@ -571,6 +581,27 @@ export default function Planning() {
     ...joursFeries.map((e) => ({ evenement: e, proprietaire: "moi" as const })),
   ];
 
+  // RÈGLE (2026-11-29, demande explicite, mobile + web) : un événement LIÉ
+  // à une catégorie (categorieLiee) s'affiche dans la couleur ENREGISTRÉE
+  // de cette catégorie (enveloppes.couleur, palette en vigueur) — jamais sa
+  // propre couleur figée à la création (souvent l'ancienne palette). Sans
+  // catégorie liée (ou catégorie introuvable) : sa propre couleur, comme
+  // avant. Les événements issus d'une catégorie (Fixe, plus bas) utilisent
+  // déjà sa couleur ; les entrées gardent leur vert dédié
+  // (COULEUR_ENTREE_PLANNING). Affichage uniquement, aucune écriture.
+  // Mes catégories (Planning ne charge pas celles du partenaire) : un
+  // événement du partenaire lié à une catégorie absente chez moi garde sa
+  // propre couleur.
+  const couleurParCategorie = new Map(
+    objStore.enveloppes
+      .filter((x) => !x.supprimeeLe)
+      .map((x) => [x.nom.trim().toLowerCase(), x.couleur] as const),
+  );
+  const couleurEvenementAffichee = (ev: { couleur: string; categorieLiee?: string }) => {
+    const cat = ev.categorieLiee?.trim().toLowerCase();
+    if (!cat || cat === "aucune") return ev.couleur;
+    return couleurParCategorie.get(cat) ?? ev.couleur;
+  };
   evenementsSource.forEach(({ evenement: e, proprietaire }) => {
     const estFerie = e.id.startsWith("ferie_");
     const dateDebut = parseDateFixeLocale(e.date);
@@ -597,7 +628,7 @@ export default function Planning() {
           nom: e.nom,
           heure: e.heure,
           duree: e.duree,
-          couleur: e.couleur,
+          couleur: couleurEvenementAffichee(e),
           // Le montant n'est compté qu'une fois, le premier jour de l'événement.
           estFinancier: k === 0 ? e.estFinancier : false,
           montant: k === 0 ? e.montant : undefined,
@@ -1114,6 +1145,83 @@ export default function Planning() {
     evsJour(date).filter((e) => e.touteLaJournee);
   const evsHorairesJour = (date: Date) =>
     evsJour(date).filter((e) => !e.touteLaJournee);
+
+  // RÈGLE À NE JAMAIS CASSER — SOLDE PRÉVU AU SURVOL D'UN JOUR, VUE MOIS,
+  // BUREAU WEB (2026-11-29, demande explicite) : point de départ = le
+  // "Disponible maintenant" de Budget (revenus REÇUS − dépenses réelles −
+  // argent immobilisé, mêmes fonctions de utils/budget.ts, mes catégories),
+  // puis, jour par jour de DEMAIN au jour survolé (mois en cours
+  // uniquement), les mouvements prévus affichés dans le calendrier et pas
+  // encore comptés : + entrée d'argent, − échéance Fixe non payée, ±
+  // événement financier non appliqué (signe selon sa catégorie liée ;
+  // démo ignorée). Événements du partenaire jamais comptés (mon solde).
+  // Jour passé / autre mois : seulement le nombre de mouvements planifiés.
+  // Lecture seule, aucune écriture.
+  const [survolJourMois, setSurvolJourMois] = useState<{
+    date: Date;
+    rect: DOMRect;
+  } | null>(null);
+  const disponiblePlanning = estBureauWeb
+    ? calculerDisponibleMaintenant({
+        revenusRecus: revenusDuMoisHero(
+          entreesAffichablesDuMois(
+            objStore.enveloppes,
+            AUJOURDHUI.getFullYear(),
+            AUJOURDHUI.getMonth(),
+            AUJOURDHUI,
+          ),
+          AUJOURDHUI,
+        ).recu,
+        depensesActuelles: calculerResteEstimeCourant(
+          objStore.enveloppes,
+          objStore.epargneMois,
+          AUJOURDHUI.getFullYear(),
+          AUJOURDHUI.getMonth(),
+        ).totalDepenseEnveloppes,
+        argentImmobilise: objStore.epargneMois,
+      })
+    : 0;
+  const nomsEntrees = new Set(
+    objStore.enveloppes
+      .filter((e) => e.type === "Entrée")
+      .map((e) => e.nom.trim().toLowerCase()),
+  );
+  const mouvementsPrevusJour = (date: Date) =>
+    evsJour(date).filter((ev) => ev.estFinancier && (ev.montant ?? 0) > 0);
+  const montantSigneMouvement = (ev: EvenementUnifie): number => {
+    if (ev.proprietaire !== "moi") return 0;
+    const montant = ev.montant ?? 0;
+    if (ev.id.startsWith("entree_")) return montant;
+    if (ev.id.startsWith("env-")) return -montant;
+    if (!ev.evenementId) return 0;
+    const source = objStore.evenements.find((e) => e.id === ev.evenementId);
+    if (!source || source.montantApplique || source.estDemo) return 0;
+    const cat = source.categorieLiee?.trim().toLowerCase();
+    return cat && nomsEntrees.has(cat) ? montant : -montant;
+  };
+  const infobulleJourMois = (date: Date): string[] | null => {
+    const nb = mouvementsPrevusJour(date).length;
+    const ligneNb = `${nb} transaction${nb > 1 ? "s" : ""} planifiée${nb > 1 ? "s" : ""}`;
+    const jour = new Date(date);
+    jour.setHours(0, 0, 0, 0);
+    const debutAujourdhui = new Date(AUJOURDHUI);
+    debutAujourdhui.setHours(0, 0, 0, 0);
+    const moisEnCours =
+      jour.getMonth() === AUJOURDHUI.getMonth() &&
+      jour.getFullYear() === AUJOURDHUI.getFullYear();
+    if (!moisEnCours || jour < debutAujourdhui) return nb > 0 ? [ligneNb] : null;
+    let solde = disponiblePlanning;
+    const d = new Date(debutAujourdhui);
+    d.setDate(d.getDate() + 1);
+    while (d <= jour) {
+      mouvementsPrevusJour(d).forEach((ev) => {
+        solde += montantSigneMouvement(ev);
+      });
+      d.setDate(d.getDate() + 1);
+    }
+    return [`Solde prévu : ${solde > 0 ? "+" : ""}${formaterMontant(solde)} €`, ligneNb];
+  };
+  const lignesSurvolJourMois = survolJourMois ? infobulleJourMois(survolJourMois.date) : null;
 
   const allerPrecedent = () => {
     const d = new Date(dateActuelle);
@@ -1790,6 +1898,8 @@ export default function Planning() {
   const HAUTEUR_CHROME = estBureauWeb ? 220 - 49 : 220; // header + sélecteur Jour/Semaine/Mois + tab bar
   const scrollJourRef = useRef<ScrollView>(null);
   useEffect(() => {
+    // Bureau web : remplacé par l'effet "heure actuelle − 1h" juste dessous.
+    if (estBureauWeb) return;
     if (vue !== "jour" || !memeJour(dateActuelle, AUJOURDHUI)) return;
     const hauteurEcran = Dimensions.get("window").height;
     const heureActuelle = maintenant.getHours() + maintenant.getMinutes() / 60;
@@ -1801,6 +1911,28 @@ export default function Planning() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vue]);
+
+  // RÈGLE À NE JAMAIS CASSER — BUREAU WEB UNIQUEMENT (2026-11-28) : au
+  // montage et à chaque passage en vue Jour ou Semaine, la grille s'ouvre
+  // sur l'heure actuelle − 1h en HAUT de la zone visible (17h50 → ~16h50),
+  // quel que soit le jour affiché. Mobile : effet ci-dessus, inchangé.
+  // requestAnimationFrame : laisse le ScrollView fraîchement monté (vue
+  // Semaine) être mis en page avant le scrollTo.
+  const scrollSemaineRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (!estBureauWeb || (vue !== "jour" && vue !== "semaine")) return;
+    const ref = vue === "jour" ? scrollJourRef : scrollSemaineRef;
+    const heure = new Date();
+    const y = Math.max(
+      0,
+      (heure.getHours() + heure.getMinutes() / 60 - 1 - HEURE_DEBUT) *
+        HAUTEUR_HEURE,
+    );
+    const id = requestAnimationFrame(() =>
+      ref.current?.scrollTo({ y, animated: false }),
+    );
+    return () => cancelAnimationFrame(id);
+  }, [vue, estBureauWeb]);
 
   // "vue" et "grille" sont toutes deux TOUJOURS montées (contrairement à
   // l'ancienne étape "evenement", retirée : elle dépendait de la présence
@@ -1820,6 +1952,170 @@ export default function Planning() {
     },
   ];
 
+  // RÈGLE À NE JAMAIS CASSER — BARRE UNIQUE BUREAU WEB (2026-11-28) :
+  // en-tête, sélecteur Jour/Semaine/Mois et ligne de date sont 3 blocs
+  // JSX nommés, rendus dans leur ordre d'origine sur mobile (arbre
+  // strictement inchangé) et réunis en UNE barre compacte (≤ 48px) en
+  // bureau web, la grille prenant tout le reste (flex: 1). Cibles
+  // tutoriel ("vue") conservées telles quelles. Jamais dupliquer ces blocs.
+  const enTetePlanning = (
+    <>
+      {/* Bureau web : tailles exactes (en-tête compact), cf. EchelleBureauContext. */}
+      <TaillesExactes>
+      <View
+        style={[
+          styles.header,
+          estBureauWeb && [
+            styles.headerBureau,
+            { borderBottomColor: C.carteBorder },
+          ],
+        ]}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Text
+            style={[
+              styles.titre,
+              estBureauWeb && styles.titreBureau,
+              { color: C.texte },
+            ]}
+          >
+            Planning
+          </Text>
+          <SwitcherEspacePartage />
+        </View>
+        <TouchableOpacity
+          style={[
+            styles.btnPlus,
+            estBureauWeb && styles.btnPlusBureau,
+            { backgroundColor: C.purple },
+          ]}
+          activeOpacity={0.7}
+          onPress={ouvrirCreationComplete}
+          accessibilityRole="button"
+          accessibilityLabel="Créer un événement"
+        >
+          <Text style={styles.btnPlusTexte}>+</Text>
+        </TouchableOpacity>
+      </View>
+      </TaillesExactes>
+    </>
+  );
+  const selecteurVuePlanning = (
+    <>
+      {/* GestureDetector doit envelopper directement une View native (pas
+          CibleTutoriel, qui n'est pas un forwardRef) pour pouvoir attacher
+          son gestionnaire de geste — CibleTutoriel reste donc à l'extérieur,
+          simple mesure de position, sans rôle dans la reconnaissance du
+          geste. Les TouchableOpacity sont remplacées par TapZone : un
+          TouchableOpacity ordinaire ignore gesteSwipeVue (ancien système de
+          responder RN) et peut déclencher onPress même après un swipe net —
+          exactement le conflit qui a bloqué cette fonctionnalité jusqu'ici. */}
+      {/* RÈGLE À NE JAMAIS CASSER : id="vue" est une cible du tutoriel
+          Planning (étape "Change de vue"). Si ce CibleTutoriel est retiré,
+          déplacé, ou son id changé, sa position n'est plus jamais mesurée
+          (posCiblesTutoriel["vue"] reste undefined) — TutorielOverlay
+          attend cette position pour TOUTES les étapes
+          (ETAPES_PLANNING_ACTIVES.every(...) dans le <TutorielOverlay>
+          plus bas), donc le tutoriel entier de Planning ne s'affiche plus
+          du tout, silencieusement, sans erreur visible. */}
+      <CibleTutoriel
+        id="vue"
+        onMesure={mesurerCibleTutoriel}
+        cleFocus={cleFocusTutoriel}
+        // Bureau web : sélecteur à largeur fixe aligné à gauche — posé sur
+        // la cible tutoriel (et pas seulement sur tabsRow) pour que le trou
+        // du tutoriel épouse le sélecteur, pas toute la largeur.
+        style={estBureauWeb ? styles.selecteurVueBureau : undefined}
+      >
+        <GestureDetector gesture={gesteSwipeVue}>
+          <View
+            style={[
+              styles.tabsRow,
+              estBureauWeb && styles.tabsRowBureau,
+              { backgroundColor: C.fondSecondaire },
+            ]}
+          >
+            {(["jour", "semaine", "mois"] as const).map((v) => (
+              <TapZone
+                key={v}
+                // Bureau web : swipe désactivé (.enabled(false)) — un tap qui
+                // attend l'échec d'un geste désactivé n'est jamais relâché
+                // par RNGH web (GestureHandlerOrchestrator, onHandlerStateChange
+                // ignore les handlers désactivés) : onglets morts. Mobile :
+                // inchangé.
+                gesteExterne={estBureauWeb ? undefined : gesteSwipeVue}
+                style={[
+                  styles.tabBtn,
+                  estBureauWeb && styles.tabBtnBureau,
+                  vue === v && [styles.tabBtnActif, { backgroundColor: C.carte }],
+                ]}
+                opaciteAuToucher={0.7}
+                onTap={() => setVue(v)}
+              >
+                <Text
+                  style={[
+                    styles.tabTexte,
+                    { color: C.texteMuted },
+                    vue === v && { color: C.purple },
+                  ]}
+                >
+                  {v.charAt(0).toUpperCase() + v.slice(1)}
+                </Text>
+              </TapZone>
+            ))}
+          </View>
+        </GestureDetector>
+      </CibleTutoriel>
+    </>
+  );
+  const ligneDatePlanning = (
+    <>
+      <View style={[styles.dayHeader, estBureauWeb && styles.dayHeaderBureau]}>
+        {/* RÈGLE À NE JAMAIS CASSER — CORRECTIF DU 2026-09-17 (bug P044) :
+            tap sur le titre de période = retour direct à aujourd'hui, pour
+            éviter de devoir retaper "‹" autant de fois qu'on a avancé/reculé
+            — aucun nouveau bouton visible ajouté, juste une affordance sur
+            un élément déjà là. */}
+        <TouchableOpacity
+          onPress={() => setDateActuelle(new Date())}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Revenir à aujourd'hui"
+        >
+          <Text
+            style={[
+              styles.dayTitle,
+              { color: C.texte },
+              vue === "mois" && { textTransform: "capitalize" },
+            ]}
+          >
+            {libelleEnTete()}
+          </Text>
+        </TouchableOpacity>
+        <View style={styles.dayNav}>
+          <TouchableOpacity
+            style={[styles.navArrow, { backgroundColor: C.fondSecondaire }]}
+            onPress={allerPrecedent}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Période précédente"
+          >
+            <Text style={[styles.navArrowTexte, { color: C.purple }]}>‹</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.navArrow, { backgroundColor: C.fondSecondaire }]}
+            onPress={allerSuivant}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Période suivante"
+          >
+            <Text style={[styles.navArrowTexte, { color: C.purple }]}>›</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </>
+  );
+
   return (
     <View
       style={[
@@ -1832,21 +2128,22 @@ export default function Planning() {
           1200px et centré ; etirer car les vues Jour/Semaine/Mois occupent
           toute la hauteur. Mobile : simple fragment. */}
       <ConteneurLargeurBureau actif={estBureauWeb} etirer>
-      <View style={[styles.header, estBureauWeb && styles.headerBureau]}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Text style={[styles.titre, { color: C.texte }]}>Planning</Text>
-          <SwitcherEspacePartage />
-        </View>
-        <TouchableOpacity
-          style={[styles.btnPlus, { backgroundColor: C.purple }]}
-          activeOpacity={0.7}
-          onPress={ouvrirCreationComplete}
-          accessibilityRole="button"
-          accessibilityLabel="Créer un événement"
+      {estBureauWeb ? (
+        <View
+          style={[
+            styles.barreBureau,
+            { borderBottomColor: C.carteBorder },
+          ]}
         >
-          <Text style={styles.btnPlusTexte}>+</Text>
-        </TouchableOpacity>
-      </View>
+          {enTetePlanning}
+          {selecteurVuePlanning}
+          {ligneDatePlanning}
+          {/* Bascule clair/sombre, à droite (2026-11-29). */}
+          <BoutonThemeBureau />
+        </View>
+      ) : (
+        enTetePlanning
+      )}
 
       {/* RÈGLE : cf. RÈGLE détaillée plus haut sur banniereNotifEvenement —
           bandeau discret, jamais une notification push. */}
@@ -1870,6 +2167,7 @@ export default function Planning() {
 
       {affichagePartage &&
         suggestionsFusion.map((suggestion) => (
+          <SurvolBureau key={`${suggestion.monEvenement.id}:${suggestion.evenementPartenaire.id}`} actif={estBureauWeb}>
           <View
             key={`${suggestion.monEvenement.id}:${suggestion.evenementPartenaire.id}`}
             style={[
@@ -1924,109 +2222,12 @@ export default function Planning() {
               </View>
             </View>
           </View>
+          </SurvolBureau>
         ))}
 
-      {/* GestureDetector doit envelopper directement une View native (pas
-          CibleTutoriel, qui n'est pas un forwardRef) pour pouvoir attacher
-          son gestionnaire de geste — CibleTutoriel reste donc à l'extérieur,
-          simple mesure de position, sans rôle dans la reconnaissance du
-          geste. Les TouchableOpacity sont remplacées par TapZone : un
-          TouchableOpacity ordinaire ignore gesteSwipeVue (ancien système de
-          responder RN) et peut déclencher onPress même après un swipe net —
-          exactement le conflit qui a bloqué cette fonctionnalité jusqu'ici. */}
-      {/* RÈGLE À NE JAMAIS CASSER : id="vue" est une cible du tutoriel
-          Planning (étape "Change de vue"). Si ce CibleTutoriel est retiré,
-          déplacé, ou son id changé, sa position n'est plus jamais mesurée
-          (posCiblesTutoriel["vue"] reste undefined) — TutorielOverlay
-          attend cette position pour TOUTES les étapes
-          (ETAPES_PLANNING_ACTIVES.every(...) dans le <TutorielOverlay>
-          plus bas), donc le tutoriel entier de Planning ne s'affiche plus
-          du tout, silencieusement, sans erreur visible. */}
-      <CibleTutoriel
-        id="vue"
-        onMesure={mesurerCibleTutoriel}
-        cleFocus={cleFocusTutoriel}
-        // Bureau web : sélecteur à largeur fixe aligné à gauche — posé sur
-        // la cible tutoriel (et pas seulement sur tabsRow) pour que le trou
-        // du tutoriel épouse le sélecteur, pas toute la largeur.
-        style={estBureauWeb ? styles.selecteurVueBureau : undefined}
-      >
-        <GestureDetector gesture={gesteSwipeVue}>
-          <View style={[styles.tabsRow, { backgroundColor: C.fondSecondaire }]}>
-            {(["jour", "semaine", "mois"] as const).map((v) => (
-              <TapZone
-                key={v}
-                // Bureau web : swipe désactivé (.enabled(false)) — un tap qui
-                // attend l'échec d'un geste désactivé n'est jamais relâché
-                // par RNGH web (GestureHandlerOrchestrator, onHandlerStateChange
-                // ignore les handlers désactivés) : onglets morts. Mobile :
-                // inchangé.
-                gesteExterne={estBureauWeb ? undefined : gesteSwipeVue}
-                style={[
-                  styles.tabBtn,
-                  vue === v && [styles.tabBtnActif, { backgroundColor: C.carte }],
-                ]}
-                opaciteAuToucher={0.7}
-                onTap={() => setVue(v)}
-              >
-                <Text
-                  style={[
-                    styles.tabTexte,
-                    { color: C.texteMuted },
-                    vue === v && { color: C.purple },
-                  ]}
-                >
-                  {v.charAt(0).toUpperCase() + v.slice(1)}
-                </Text>
-              </TapZone>
-            ))}
-          </View>
-        </GestureDetector>
-      </CibleTutoriel>
+      {!estBureauWeb && selecteurVuePlanning}
 
-      <View style={styles.dayHeader}>
-        {/* RÈGLE À NE JAMAIS CASSER — CORRECTIF DU 2026-09-17 (bug P044) :
-            tap sur le titre de période = retour direct à aujourd'hui, pour
-            éviter de devoir retaper "‹" autant de fois qu'on a avancé/reculé
-            — aucun nouveau bouton visible ajouté, juste une affordance sur
-            un élément déjà là. */}
-        <TouchableOpacity
-          onPress={() => setDateActuelle(new Date())}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Revenir à aujourd'hui"
-        >
-          <Text
-            style={[
-              styles.dayTitle,
-              { color: C.texte },
-              vue === "mois" && { textTransform: "capitalize" },
-            ]}
-          >
-            {libelleEnTete()}
-          </Text>
-        </TouchableOpacity>
-        <View style={styles.dayNav}>
-          <TouchableOpacity
-            style={[styles.navArrow, { backgroundColor: C.fondSecondaire }]}
-            onPress={allerPrecedent}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Période précédente"
-          >
-            <Text style={[styles.navArrowTexte, { color: C.purple }]}>‹</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.navArrow, { backgroundColor: C.fondSecondaire }]}
-            onPress={allerSuivant}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Période suivante"
-          >
-            <Text style={[styles.navArrowTexte, { color: C.purple }]}>›</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      {!estBureauWeb && ligneDatePlanning}
 
       <View style={{ flex: 1 }}>
           {vue === "jour" && (
@@ -2224,6 +2425,7 @@ export default function Planning() {
                         const important =
                           ev.estFinancier || estEvenementRecurrent(ev);
                         return (
+                          <SurvolBureau key={ev.id} actif={estBureauWeb}>
                           <TouchableOpacity
                             key={ev.id}
                             style={[
@@ -2282,6 +2484,7 @@ export default function Planning() {
                               {ev.heure} · {formaterDureeCourte(ev.duree)}
                             </Text>
                           </TouchableOpacity>
+                          </SurvolBureau>
                         );
                       },
                     )}
@@ -2413,6 +2616,7 @@ export default function Planning() {
               )}
 
               <ScrollView
+                ref={scrollSemaineRef}
                 style={styles.timeline}
                 // RÈGLE : flexGrow:1 (bug du 2026-09-06, device iOS physique,
                 // cf. RÈGLE sur le wrapper flex/height ci-dessus) — garantit
@@ -2496,6 +2700,7 @@ export default function Planning() {
                         const important =
                           ev.estFinancier || estEvenementRecurrent(ev);
                         return (
+                          <SurvolBureau key={ev.id} actif={estBureauWeb}>
                           <TouchableOpacity
                             key={ev.id}
                             style={[
@@ -2535,6 +2740,7 @@ export default function Planning() {
                               {ev.nom}
                             </Text>
                           </TouchableOpacity>
+                          </SurvolBureau>
                         );
                       })}
                       {estAujourdhui && ligneActuelleVisible && (
@@ -2626,6 +2832,18 @@ export default function Planning() {
                             ]}
                             activeOpacity={0.7}
                             onPress={() => ouvrirJour(jourDate)}
+                            {...(estBureauWeb
+                              ? ({
+                                  onMouseEnter: (e: { currentTarget: unknown }) => {
+                                    const el = e.currentTarget as {
+                                      getBoundingClientRect?: () => DOMRect;
+                                    } | null;
+                                    const rect = el?.getBoundingClientRect?.();
+                                    if (rect) setSurvolJourMois({ date: jourDate, rect });
+                                  },
+                                  onMouseLeave: () => setSurvolJourMois(null),
+                                } as object)
+                              : {})}
                           >
                             {/* RÈGLE : "jour actuel cerclé en teal" (demande
                                 du 2026-09-06) — cercle autour du numéro,
@@ -2705,6 +2923,28 @@ export default function Planning() {
                   ),
                 )}
               </View>
+              {estBureauWeb && (
+                <InfobulleSombre
+                  visible={!!lignesSurvolJourMois}
+                  lignes={lignesSurvolJourMois ?? undefined}
+                  largeur={200}
+                  fleche="bas"
+                  position={
+                    survolJourMois && lignesSurvolJourMois
+                      ? {
+                          left: bornerGauche(
+                            survolJourMois.rect.left + survolJourMois.rect.width / 2 - 100,
+                            200,
+                          ),
+                          bottom:
+                            (typeof window !== "undefined" ? window.innerHeight : 800) -
+                            survolJourMois.rect.top +
+                            8,
+                        }
+                      : null
+                  }
+                />
+              )}
             </ScrollView>
           )}
       </View>
@@ -3563,7 +3803,36 @@ const styles = StyleSheet.create({
   // Bureau web uniquement : marges plus larges, pas de barre de statut à
   // dégager (marginTop 60 mobile).
   containerBureau: { paddingHorizontal: 32 },
-  headerBureau: { marginTop: 24 },
+  // Bureau web (2026-11-28) : header, sélecteur Jour/Semaine/Mois et ligne
+  // de date compactés pour laisser plus de hauteur à la grille (timeline,
+  // flex: 1, prend tout le reste).
+  // Bureau web (2026-11-28, direction "web") : en-tête compact (≤ 56px),
+  // séparé du contenu par une bordure (couleur posée au site d'appel).
+  // Dans la barre unique bureau (barreBureau) : plus de marges ni de
+  // bordure propres, titre et "+" côte à côte.
+  headerBureau: {
+    marginTop: 0,
+    marginBottom: 0,
+    alignItems: "center",
+    justifyContent: "flex-start",
+    gap: 10,
+  },
+  barreBureau: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    height: 48,
+    marginTop: 8,
+    marginBottom: 10,
+    borderBottomWidth: 1,
+  },
+  // Bureau web : titre d'en-tête 16px / 600 (tailles exactes).
+  titreBureau: { fontSize: 16, fontWeight: "600", letterSpacing: 0 },
+  sousTitreBureau: { fontSize: 12.5, marginTop: 0 },
+  btnPlusBureau: { width: 30, height: 30, borderRadius: 15 },
+  tabsRowBureau: { padding: 3, marginBottom: 0, borderRadius: 10 },
+  tabBtnBureau: { paddingVertical: 5, borderRadius: 8 },
+  dayHeaderBureau: { marginBottom: 0, flex: 1, minWidth: 0 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -3597,7 +3866,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   // Bureau web uniquement (cf. site d'appel, cible tutoriel "vue").
-  selecteurVueBureau: { width: 360, alignSelf: "flex-start" },
+  selecteurVueBureau: { width: 260, alignSelf: "center" },
   tabBtn: {
     flex: 1,
     paddingVertical: 9,

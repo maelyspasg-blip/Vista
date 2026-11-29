@@ -4,6 +4,11 @@ import { LayoutAnimation, StyleSheet, TouchableOpacity, View } from "react-nativ
 import { useAccessibilite } from "./AccessibiliteContext";
 import { Text } from "./Texte";
 import { useTheme } from "./ThemeContext";
+import { useEstBureauWeb } from "./useTablette";
+import {
+  styleSeparateurSectionBureau,
+  SurvolBureau,
+} from "../components/SurvolBureau";
 
 // Section dépliable de Stats : titre + label temporel ("Août 2026" ou "3
 // derniers mois") + chevron dans l'en-tête, contenu arbitraire en dessous.
@@ -41,6 +46,7 @@ export function TiroirStats({
   // Cf. RÈGLE "TIROIRS OUVERTS PAR DÉFAUT" ci-dessus.
   ouvertParDefaut = true,
   forcerOuvert = false,
+  etirer = false,
   children,
 }: {
   titre: string;
@@ -56,10 +62,14 @@ export function TiroirStats({
   // l'utilisateur peut refermer le tiroir normalement juste après, et
   // repasser forcerOuvert à false ne referme rien automatiquement.
   forcerOuvert?: boolean;
+  // Bureau web uniquement : la carte (et son contenu) remplit la hauteur
+  // de son parent — cartes côte à côte de même hauteur. Jamais sur mobile.
+  etirer?: boolean;
   children: ReactNode;
 }) {
   const { couleurs: C } = useTheme();
   const { reduireAnimations } = useAccessibilite();
+  const estBureauWeb = useEstBureauWeb();
   const [ouvert, setOuvert] = useState(ouvertParDefaut);
 
   const basculer = () => {
@@ -96,37 +106,75 @@ export function TiroirStats({
     }
   }
 
+  // RÈGLE À NE JAMAIS CASSER — BUREAU WEB (2026-11-28) : tiroirs à plat,
+  // toujours ouverts, sans repli (en-tête non cliquable, pas de chevron) —
+  // la grille de Statistiques affiche toutes les sections d'un coup. Le
+  // state `ouvert` reste intact (retour au comportement mobile si la
+  // fenêtre se rétrécit). Mobile : strictement inchangé.
+  const ouvertAffiche = estBureauWeb || ouvert;
+
   return (
+    // Bureau web uniquement (2026-11-28) : survol + séparateur d'en-tête,
+    // cf. components/SurvolBureau.tsx. Mobile : strictement inchangé.
+    <SurvolBureau actif={estBureauWeb}>
     <View
       style={[
         styles.carte,
+        etirer && styles.etire,
         { backgroundColor: C.carte, borderColor: C.carteBorder },
       ]}
     >
       <TouchableOpacity
-        style={styles.entete}
+        style={[
+          styles.entete,
+          estBureauWeb && styles.enteteBureau,
+          ouvertAffiche &&
+            styleSeparateurSectionBureau(estBureauWeb, C.carteBorder),
+        ]}
         onPress={basculer}
+        disabled={estBureauWeb}
         activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: ouvert }}
+        accessibilityRole={estBureauWeb ? "header" : "button"}
+        accessibilityState={estBureauWeb ? undefined : { expanded: ouvert }}
       >
         <View style={styles.enteteTexteBloc}>
           <View style={styles.enteteTitreRow}>
-            <Text style={[styles.titre, { color: C.texte }]}>{titre}</Text>
+            <Text
+              style={[
+                styles.titre,
+                estBureauWeb && styles.titreBureau,
+                { color: estBureauWeb ? C.texteMuted : C.texte },
+              ]}
+            >
+              {titre}
+            </Text>
             <Text style={[styles.labelTemporel, { color: C.texteMuted }]}>
               {labelTemporel}
             </Text>
           </View>
           {indicateurFiltre}
         </View>
-        <Ionicons
-          name={ouvert ? "chevron-down" : "chevron-forward"}
-          size={18}
-          color={C.texteMuted}
-        />
+        {!estBureauWeb && (
+          <Ionicons
+            name={ouvert ? "chevron-down" : "chevron-forward"}
+            size={18}
+            color={C.texteMuted}
+          />
+        )}
       </TouchableOpacity>
-      {ouvert && <View style={styles.contenu}>{children}</View>}
+      {ouvertAffiche && (
+        <View
+          style={[
+            styles.contenu,
+            estBureauWeb && styles.contenuBureau,
+            etirer && styles.etire,
+          ]}
+        >
+          {children}
+        </View>
+      )}
     </View>
+    </SurvolBureau>
   );
 }
 
@@ -157,6 +205,18 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   titre: { fontSize: 15, fontWeight: "700", flexShrink: 1 },
+  // Bureau web (2026-11-28) : en-tête de carte 12.5px, 600, majuscules,
+  // 0.05em (≤ 13px : hors courbe typographique, taille exacte).
+  titreBureau: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
   labelTemporel: { fontSize: 12, fontWeight: "500" },
   contenu: { paddingHorizontal: 16, paddingBottom: 16 },
+  etire: { flex: 1 },
+  // Bureau web : padding −25 % (densité, 2026-11-28).
+  enteteBureau: { paddingHorizontal: 12, paddingVertical: 10 },
+  contenuBureau: { paddingHorizontal: 12, paddingBottom: 12, paddingTop: 10 },
 });
