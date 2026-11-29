@@ -71,7 +71,6 @@ import { FrequenceEvenement, genererOccurrencesEvenement } from "../../utils/eve
 import { getJoursFeries } from "../../utils/joursFeries";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
-import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { SurvolBureau } from "../../components/SurvolBureau";
 import { useEspacePartage } from "../EspacePartageContext";
 import {
@@ -2166,9 +2165,7 @@ export default function Planning() {
           {enTetePlanning}
           {selecteurVuePlanning}
           {ligneDatePlanning}
-          {/* Réglages de l'espace partagé + bascule clair/sombre, à
-              droite (2026-11-29). */}
-          <BoutonReglagesBureau />
+          {/* Bascule clair/sombre, à droite (2026-11-29). */}
           <BoutonThemeBureau />
         </View>
       ) : (

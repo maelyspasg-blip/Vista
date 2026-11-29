@@ -127,7 +127,6 @@ import { TiroirStats } from "../TiroirStats";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
-import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import {
   calculerCommun,
   chargerRemboursementsMois,
@@ -8516,7 +8515,6 @@ export default function Analytics() {
           </CibleTutoriel>
           )}
           {/* Bureau web : bascule clair/sombre, à droite (2026-11-29). */}
-          {estBureauWeb && <BoutonReglagesBureau />}
           {estBureauWeb && <BoutonThemeBureau />}
         </View>
         </TaillesExactes>
