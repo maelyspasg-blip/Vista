@@ -4,8 +4,7 @@ import { createContext, ReactNode, useContext } from "react";
 // appliquée par app/Texte.tsx à fontSize (et lineHeight au même ratio), EN
 // PLUS de l'échelle d'accessibilité (jamais à sa place). Fournie UNIQUEMENT
 // par app/(tabs)/_layout.tsx, donc limitée aux 4 onglets (et aux modales
-// qu'ils ouvrent) : Profil, onboarding et Correspondance des catégories
-// gardent leur taille. Valeur par défaut `false` et toujours `false` hors
+// qu'ils ouvrent) : Profil et onboarding gardent leur taille. Valeur par défaut `false` et toujours `false` hors
 // bureau web : sur iPhone/iPad, Texte calcule exactement la même taille
 // qu'avant. `actif` = useEstBureauWeb() passé par le layout (jamais importé
 // ici : useTablette → SidebarWeb → Texte → ce fichier formerait un cycle).

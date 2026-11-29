@@ -1148,39 +1148,32 @@ export default function Planning() {
 
   // RÈGLE À NE JAMAIS CASSER — SOLDE PRÉVU AU SURVOL D'UN JOUR, VUE MOIS,
   // BUREAU WEB (2026-11-29, demande explicite) : point de départ = le
-  // "Disponible maintenant" de Budget (revenus REÇUS − dépenses réelles −
-  // argent immobilisé, mêmes fonctions de utils/budget.ts, mes catégories),
-  // puis, jour par jour de DEMAIN au jour survolé (mois en cours
-  // uniquement), les mouvements prévus affichés dans le calendrier et pas
-  // encore comptés : + entrée d'argent, − échéance Fixe non payée, ±
-  // événement financier non appliqué (signe selon sa catégorie liée ;
-  // démo ignorée). Événements du partenaire jamais comptés (mon solde).
-  // Jour passé / autre mois : seulement le nombre de mouvements planifiés.
-  // Lecture seule, aucune écriture.
+  // "Disponible maintenant" (revenus REÇUS − dépenses réelles − argent
+  // immobilisé, mêmes fonctions de utils/budget.ts) calculé sur MES
+  // catégories seules — en vue partagée il diffère donc du Disponible
+  // consolidé de Budget (le solde affiché est le mien). Puis, jour par
+  // jour D'AUJOURD'HUI (inclus) au jour survolé, mois en cours uniquement,
+  // les mouvements du calendrier PAS ENCORE comptés dans ce disponible :
+  //   + entrée d'argent pas encore reçue (depense à 0 ; reçue = déjà dans
+  //     les revenus reçus) ;
+  //   − échéance Fixe pas encore payée : payee faux et depense à 0, pour
+  //     la ligne non récurrente ET pour l'occurrence du mois en cours d'une
+  //     récurrente (payée en avance par une transaction, elle n'a pas
+  //     encore de paiement historisé et reste dans le calendrier — sans ce
+  //     test elle était soustraite deux fois). Une Fixe partiellement
+  //     payée compte 0 (choix conservateur, solde légèrement optimiste) ;
+  //   ± événement financier non appliqué (signe selon sa catégorie liée ;
+  //     démo ignorée).
+  // Événements du partenaire jamais comptés. Jour passé / autre mois :
+  // seulement le nombre de mouvements planifiés. "Aujourd'hui" = date
+  // relevée au survol (jamais la constante de module AUJOURDHUI, figée au
+  // chargement : un onglet web resté ouvert après minuit calculait sur la
+  // veille). Lecture seule, aucune écriture.
   const [survolJourMois, setSurvolJourMois] = useState<{
     date: Date;
     rect: DOMRect;
+    maintenant: Date;
   } | null>(null);
-  const disponiblePlanning = estBureauWeb
-    ? calculerDisponibleMaintenant({
-        revenusRecus: revenusDuMoisHero(
-          entreesAffichablesDuMois(
-            objStore.enveloppes,
-            AUJOURDHUI.getFullYear(),
-            AUJOURDHUI.getMonth(),
-            AUJOURDHUI,
-          ),
-          AUJOURDHUI,
-        ).recu,
-        depensesActuelles: calculerResteEstimeCourant(
-          objStore.enveloppes,
-          objStore.epargneMois,
-          AUJOURDHUI.getFullYear(),
-          AUJOURDHUI.getMonth(),
-        ).totalDepenseEnveloppes,
-        argentImmobilise: objStore.epargneMois,
-      })
-    : 0;
   const nomsEntrees = new Set(
     objStore.enveloppes
       .filter((e) => e.type === "Entrée")
@@ -1188,40 +1181,74 @@ export default function Planning() {
   );
   const mouvementsPrevusJour = (date: Date) =>
     evsJour(date).filter((ev) => ev.estFinancier && (ev.montant ?? 0) > 0);
-  const montantSigneMouvement = (ev: EvenementUnifie): number => {
+  const enveloppeDeMouvement = (ev: EvenementUnifie, prefixe: "entree_" | "env-") =>
+    objStore.enveloppes.find(
+      (e) => ev.id === `${prefixe}${e.id}` || ev.id.startsWith(`${prefixe}${e.id}-`),
+    );
+  const montantSigneMouvement = (ev: EvenementUnifie, maintenant: Date): number => {
     if (ev.proprietaire !== "moi") return 0;
     const montant = ev.montant ?? 0;
-    if (ev.id.startsWith("entree_")) return montant;
-    if (ev.id.startsWith("env-")) return -montant;
+    if (ev.id.startsWith("entree_")) {
+      const env = enveloppeDeMouvement(ev, "entree_");
+      // Ligne du mois déjà reçue : déjà dans les revenus reçus. Une
+      // occurrence projetée (id suffixé) n'est jamais reçue.
+      return env && ev.id === `entree_${env.id}` && env.depense !== 0 ? 0 : montant;
+    }
+    if (ev.id.startsWith("env-")) {
+      const env = enveloppeDeMouvement(ev, "env-");
+      const ligneDuMois =
+        !!env &&
+        (ev.id === `env-${env.id}` ||
+          ev.id === `env-${env.id}-${maintenant.getFullYear()}-${maintenant.getMonth()}`);
+      return env && ligneDuMois && (env.payee || env.depense > 0) ? 0 : -montant;
+    }
     if (!ev.evenementId) return 0;
     const source = objStore.evenements.find((e) => e.id === ev.evenementId);
     if (!source || source.montantApplique || source.estDemo) return 0;
     const cat = source.categorieLiee?.trim().toLowerCase();
     return cat && nomsEntrees.has(cat) ? montant : -montant;
   };
-  const infobulleJourMois = (date: Date): string[] | null => {
+  const infobulleJourMois = (date: Date, maintenant: Date): string[] | null => {
     const nb = mouvementsPrevusJour(date).length;
     const ligneNb = `${nb} transaction${nb > 1 ? "s" : ""} planifiée${nb > 1 ? "s" : ""}`;
     const jour = new Date(date);
     jour.setHours(0, 0, 0, 0);
-    const debutAujourdhui = new Date(AUJOURDHUI);
+    const debutAujourdhui = new Date(maintenant);
     debutAujourdhui.setHours(0, 0, 0, 0);
     const moisEnCours =
-      jour.getMonth() === AUJOURDHUI.getMonth() &&
-      jour.getFullYear() === AUJOURDHUI.getFullYear();
+      jour.getMonth() === maintenant.getMonth() &&
+      jour.getFullYear() === maintenant.getFullYear();
     if (!moisEnCours || jour < debutAujourdhui) return nb > 0 ? [ligneNb] : null;
-    let solde = disponiblePlanning;
+    let solde = calculerDisponibleMaintenant({
+      revenusRecus: revenusDuMoisHero(
+        entreesAffichablesDuMois(
+          objStore.enveloppes,
+          maintenant.getFullYear(),
+          maintenant.getMonth(),
+          maintenant,
+        ),
+        maintenant,
+      ).recu,
+      depensesActuelles: calculerResteEstimeCourant(
+        objStore.enveloppes,
+        objStore.epargneMois,
+        maintenant.getFullYear(),
+        maintenant.getMonth(),
+      ).totalDepenseEnveloppes,
+      argentImmobilise: objStore.epargneMois,
+    });
     const d = new Date(debutAujourdhui);
-    d.setDate(d.getDate() + 1);
     while (d <= jour) {
       mouvementsPrevusJour(d).forEach((ev) => {
-        solde += montantSigneMouvement(ev);
+        solde += montantSigneMouvement(ev, maintenant);
       });
       d.setDate(d.getDate() + 1);
     }
     return [`Solde prévu : ${solde > 0 ? "+" : ""}${formaterMontant(solde)} €`, ligneNb];
   };
-  const lignesSurvolJourMois = survolJourMois ? infobulleJourMois(survolJourMois.date) : null;
+  const lignesSurvolJourMois = survolJourMois
+    ? infobulleJourMois(survolJourMois.date, survolJourMois.maintenant)
+    : null;
 
   const allerPrecedent = () => {
     const d = new Date(dateActuelle);
@@ -2839,7 +2866,12 @@ export default function Planning() {
                                       getBoundingClientRect?: () => DOMRect;
                                     } | null;
                                     const rect = el?.getBoundingClientRect?.();
-                                    if (rect) setSurvolJourMois({ date: jourDate, rect });
+                                    if (rect)
+                                      setSurvolJourMois({
+                                        date: jourDate,
+                                        rect,
+                                        maintenant: new Date(),
+                                      });
                                   },
                                   onMouseLeave: () => setSurvolJourMois(null),
                                 } as object)

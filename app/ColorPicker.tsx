@@ -1,46 +1,14 @@
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { trierParDistinction } from "../utils/couleurs";
 
-// BACKUP COULEURS ORIGINALES — restaurer si besoin
-// export const PALETTE_COULEURS = [
-//   "#E63946",
-//   "#FF6B6B",
-//   "#F4956A",
-//   "#E8A33D",
-//   "#D9A04A",
-//   "#FFD166",
-//   "#8AC926",
-//   "#5DC8A0",
-//   "#2EC4B6",
-//   "#4ECDC4",
-//   "#5BC0BE",
-//   "#3AA655",
-//   "#1982C4",
-//   "#4A90D9",
-//   "#2E86AB",
-//   "#6B8CAE",
-//   "#4A5FD9",
-//   "#6A4C93",
-//   "#8B6FE8",
-//   "#9B5DE5",
-//   "#B565D9",
-//   "#D94A8C",
-//   "#E85D75",
-//   "#FF8FA3",
-//   "#C73E1D",
-//   "#8D6E63",
-//   "#78716C",
-//   "#5C6470",
-// ];
-
-// Palette "Terre & Lumière" (test du 2026-11-29, demande de Maëlys) — 9
-// teintes dans cet ordre, pensé pour que deux couleurs consécutives ne se
+// Palette "Terre & Lumière" (adoptée le 2026-11-29, demande de Maëlys) —
+// 9 teintes dans cet ordre, pensé pour que deux couleurs consécutives ne se
 // ressemblent jamais. Sert aux sélecteurs de couleur et à l'attribution
 // automatique des NOUVELLES catégories/objectifs/événements ; une catégorie
 // existante garde la couleur enregistrée sur elle (enveloppes.couleur), donc
 // stable quel que soit son rang d'affichage. "Autre" garde son gris dédié
-// (utils/regroupementCategories.ts::COULEUR_AUTRE, #A0A8B0). Pour revenir à
-// l'ancienne palette : décommenter le bloc BACKUP ci-dessus à la place.
+// (utils/regroupementCategories.ts::COULEUR_AUTRE, #A0A8B0). L'ancienne
+// palette de 28 couleurs reste dans l'historique git.
 export const PALETTE_COULEURS = [
   "#C17F4A", // Ocre
   "#7A9E7E", // Olive

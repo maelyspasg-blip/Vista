@@ -56,9 +56,23 @@ export function projectionObjectif(
   if (o.cible <= 0) return null;
   const nbMois = nbMoisDepuisDebut(o.id, historiques, aujourdhui);
   if (o.actuel >= o.cible) {
+    // Durée jusqu'au mois où l'objectif a été ATTEINT (premier mois archivé
+    // où actuel ≥ cible), jamais jusqu'à aujourd'hui — sinon le chiffre
+    // grossissait chaque mois après l'atteinte. Jamais atteint dans un mois
+    // archivé : atteint ce mois-ci (nbMois, mois en cours compris).
+    const moisAtteinte = historiques
+      .filter((s) => s.objectifs.some((x) => x.id === o.id && x.actuel >= o.cible))
+      .map((s) => indexMois(s.annee, s.mois));
+    const debuts = historiques
+      .filter((s) => s.objectifs.some((x) => x.id === o.id && x.actuel > 0))
+      .map((s) => indexMois(s.annee, s.mois));
+    const duree =
+      moisAtteinte.length > 0 && debuts.length > 0
+        ? Math.max(1, Math.min(...moisAtteinte) - Math.min(...debuts) + 1)
+        : nbMois;
     return {
       etat: "atteint",
-      texte: `Objectif atteint ! Mis de côté en ${nbMois} mois.`,
+      texte: `Objectif atteint ! Mis de côté en ${duree} mois.`,
     };
   }
   const restant = o.cible - o.actuel;

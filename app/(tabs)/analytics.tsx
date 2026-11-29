@@ -63,6 +63,7 @@ import {
   motPourScore,
   scoreBudget,
   ScoreSante,
+  detailsCriteresScore,
 } from "../../utils/score";
 import {
   calculerDeltaTotal,
@@ -2130,76 +2131,37 @@ export default function Analytics() {
     historiquePaiements: objStore.historiquePaiements,
   });
   // Bureau web (2026-11-29) : ligne de détail révélée au survol de chaque
-  // critère du score (components/LigneSurvolInline.tsx) — MÊMES données et
-  // mêmes périmètres que utils/score.ts (catégories hors Entrée à budget >
-  // 0, objectifs non fermés à cible > 0, 3 derniers mois archivés pour la
-  // stabilité), jamais une formule propre à l'affichage.
+  // critère du score (components/LigneSurvolInline.tsx) — quantités BRUTES
+  // de utils/score.ts::detailsCriteresScore (mêmes fonctions, mêmes
+  // périmètres que la note), jamais une formule propre à l'affichage.
   const detailsSurvolCriteres: Record<(typeof CRITERES_SCORE)[number], string> = (() => {
     const fmt = (v: number) => formaterMontant(Math.round(v));
-    const pertinentes = objStore.enveloppes.filter((e) => e.type !== "Entrée" && e.budget > 0);
-    const depassees = pertinentes.filter((e) => e.depense > e.budget);
-    const depassementMoyen =
-      depassees.length > 0
-        ? depassees.reduce((a, e) => a + (e.depense - e.budget), 0) / depassees.length
-        : 0;
-    const budgetTotalScore = pertinentes.reduce((a, e) => a + e.budget, 0);
-    const maintenant = new Date();
-    const cleMois = (d: Date) => d.getFullYear() * 12 + d.getMonth();
-    const moisCourant = cleMois(maintenant);
-    const parMois = new Map<number, number>();
-    objStore.transactions.forEach((t) => {
-      const d = parseDateFixeLocale(t.date);
-      if (Number.isNaN(d.getTime())) return;
-      parMois.set(cleMois(d), (parMois.get(cleMois(d)) ?? 0) + 1);
+    const d = detailsCriteresScore({
+      enveloppes: objStore.enveloppes,
+      epargneMois: objStore.epargneMois,
+      historiquesMois: objStore.historiquesMois,
+      seuilEpargneConstante: objStore.seuilEpargneConstante,
+      objectifs: objStore.objectifs,
+      transactions: objStore.transactions,
+      historiquePaiements: objStore.historiquePaiements,
     });
-    const nbCeMois = parMois.get(moisCourant) ?? 0;
-    const precedents = [1, 2, 3]
-      .map((k) => parMois.get(moisCourant - k))
-      .filter((v): v is number => v !== undefined);
-    const objectifsSuivis = objStore.objectifs.filter((o) => !o.ferme && o.cible > 0);
-    const avancementMoyen =
-      objectifsSuivis.length > 0
-        ? (objectifsSuivis.reduce((a, o) => a + Math.min(o.actuel / o.cible, 1), 0) /
-            objectifsSuivis.length) *
-          100
-        : null;
-    const depensesStabilite = objStore.historiquesMois
-      .slice(-3)
-      .map((m) =>
-        m.enveloppes.filter((e) => e.type !== "Entrée").reduce((a, e) => a + e.depense, 0),
-      );
-    const moyenneStabilite =
-      depensesStabilite.length > 0
-        ? depensesStabilite.reduce((a, v) => a + v, 0) / depensesStabilite.length
-        : 0;
-    const ecartStabilite =
-      depensesStabilite.length > 0
-        ? Math.sqrt(
-            depensesStabilite.reduce((a, v) => a + (v - moyenneStabilite) ** 2, 0) /
-              depensesStabilite.length,
-          )
-        : 0;
+    const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? "s" : ""}`;
     return {
-      budget:
-        pertinentes.length === 0
-          ? "Aucune catégorie avec un budget ce mois"
-          : depassees.length === 0
-            ? `Aucune catégorie dépassée sur ${pertinentes.length}`
-            : `${depassees.length} catégorie${depassees.length > 1 ? "s" : ""} dépassée${depassees.length > 1 ? "s" : ""} sur ${pertinentes.length} · Dépassement moyen : ${fmt(depassementMoyen)} €`,
-      regularite: `${nbCeMois} transaction${nbCeMois > 1 ? "s" : ""} saisie${nbCeMois > 1 ? "s" : ""} ce mois · ${
-        precedents.length > 0
-          ? `Moyenne habituelle : ${Math.round(precedents.reduce((a, v) => a + v, 0) / precedents.length)}`
-          : "Pas encore d'historique pour une moyenne"
-      }`,
-      epargne: `${fmt(objStore.epargneMois)} € épargnés ce mois · Objectif recommandé : 10 % du budget soit ${fmt(budgetTotalScore * 0.1)} €`,
-      objectifs:
-        avancementMoyen === null
-          ? "Aucun objectif en cours"
-          : `${objectifsSuivis.length} objectif${objectifsSuivis.length > 1 ? "s" : ""} suivi${objectifsSuivis.length > 1 ? "s" : ""} · Avancement moyen : ${Math.round(avancementMoyen)} %`,
-      stabilite:
-        depensesStabilite.length < 2
+      budget: d.budget
+        ? `${fmt(d.budget.depense)} € dépensés sur ${fmt(d.budget.budget)} € de budget (${Math.round((d.budget.depense / d.budget.budget) * 100)} %) · note maximale tant que le total ne dépasse pas 100 %`
+        : "Aucune catégorie avec un budget ce mois",
+      // Jours actifs comptés sur 90 jours, rapportés à min(90, ancienneté) :
+      // libellé "sur N jours" = la base du calcul (note plafonnée à 100 %).
+      regularite: `${pluriel(d.regularite.joursActifs, "jour")} avec au moins une saisie · objectif : ${d.regularite.denominateur} jour${d.regularite.denominateur > 1 ? "s" : ""} pour la note maximale`,
+      epargne: `${d.epargne.moisMaintenus} mois d'épargne maintenue ou en hausse d'affilée · note maximale à partir de ${d.epargne.plafond} mois`,
+      objectifs: d.objectifs
+        ? `${pluriel(d.objectifs.nombre, "objectif")} suivi${d.objectifs.nombre > 1 ? "s" : ""} · Avancement moyen : ${Math.round(d.objectifs.avancementMoyen)} %`
+        : "Aucun objectif en cours",
+      stabilite: d.stabilite
+        ? `Moyenne des ${d.stabilite.nbMois} derniers mois : ${fmt(d.stabilite.moyenne)} € · Variation : ${Math.round(d.stabilite.variationPct)} % (plus elle est basse, meilleure est la note)`
+        : objStore.historiquesMois.length < 2
           ? "Il faut au moins 2 mois archivés pour mesurer la stabilité"
-          : `Moyenne des ${depensesStabilite.length} derniers mois : ${fmt(moyenneStabilite)} € · Écart moyen : ±${fmt(ecartStabilite)} €`,
+          : "Aucune dépense sur les derniers mois archivés : stabilité non mesurable",
     };
   })();
   const explicationsScore = genererExplicationsScore(

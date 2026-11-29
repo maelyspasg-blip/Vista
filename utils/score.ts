@@ -237,12 +237,15 @@ function streakEpargneMaintenue(sequence: number[]): number {
 // jours d'existence.
 const NB_JOURS_FENETRE_REGULARITE = 90;
 
-function scoreRegularite(
+// Jours actifs et dénominateur de la régularité — extrait de
+// scoreRegularite (qui l'utilise) pour que le détail affiché au survol
+// (detailsCriteresScore) lise EXACTEMENT les mêmes nombres.
+function joursActifsRegularite(
   transactions: EvenementDate[],
   historiquePaiements: EvenementDate[],
   dateFin: Date,
   nbMoisConnus: number,
-): number | null {
+): { joursActifs: number; denominateur: number } {
   const denominateur = Math.min(
     NB_JOURS_FENETRE_REGULARITE,
     Math.max(1, nbMoisConnus * 30),
@@ -260,8 +263,23 @@ function scoreRegularite(
       );
     }
   });
-  if (joursActifs.size === 0) return null;
-  return Math.min(100, (joursActifs.size / denominateur) * 100);
+  return { joursActifs: joursActifs.size, denominateur };
+}
+
+function scoreRegularite(
+  transactions: EvenementDate[],
+  historiquePaiements: EvenementDate[],
+  dateFin: Date,
+  nbMoisConnus: number,
+): number | null {
+  const { joursActifs, denominateur } = joursActifsRegularite(
+    transactions,
+    historiquePaiements,
+    dateFin,
+    nbMoisConnus,
+  );
+  if (joursActifs === 0) return null;
+  return Math.min(100, (joursActifs / denominateur) * 100);
 }
 
 // 100 - coefficient de variation des dépenses totales sur les mois fournis
@@ -306,6 +324,76 @@ export function calculerScoreSante(donnees: DonneesScore): ScoreSante {
     stabilite: scoreStabilite(donnees.historiquesMois.slice(-3)),
   };
   return calculerScoreDepuisSignaux(signaux);
+}
+
+// RÈGLE À NE JAMAIS CASSER — DÉTAIL DES CRITÈRES (2026-11-29, infobulles
+// de survol de Statistiques > Santé) : quantités BRUTES derrière chaque
+// critère de calculerScoreSante, tirées des mêmes fonctions et des mêmes
+// périmètres (jamais une formule d'affichage parallèle) — sinon le détail
+// affiché contredit la note (ex. "2 catégories dépassées" avec 25/25, le
+// critère budget lisant un ratio GLOBAL). Calcul pur, aucune écriture.
+export type DetailsCriteresScore = {
+  budget: { depense: number; budget: number } | null;
+  regularite: { joursActifs: number; denominateur: number };
+  epargne: { moisMaintenus: number; plafond: number };
+  objectifs: { nombre: number; avancementMoyen: number } | null;
+  stabilite: { moyenne: number; variationPct: number; nbMois: number } | null;
+};
+
+export function detailsCriteresScore(donnees: DonneesScore): DetailsCriteresScore {
+  const pertinentes = donnees.enveloppes.filter(
+    (e) => e.type !== "Entrée" && e.budget > 0,
+  );
+  const budgetTotal = pertinentes.reduce((acc, e) => acc + e.budget, 0);
+  const depenseTotal = pertinentes.reduce((acc, e) => acc + e.depense, 0);
+  const actifs = donnees.objectifs.filter((o) => !o.ferme && o.cible > 0);
+  const moisStabilite = donnees.historiquesMois.slice(-3).map((m) =>
+    m.enveloppes
+      .filter((e) => e.type !== "Entrée")
+      .reduce((acc, e) => acc + e.depense, 0),
+  );
+  const moyenne =
+    moisStabilite.length > 0
+      ? moisStabilite.reduce((acc, v) => acc + v, 0) / moisStabilite.length
+      : 0;
+  const variance =
+    moisStabilite.length > 0
+      ? moisStabilite.reduce((acc, v) => acc + (v - moyenne) ** 2, 0) /
+        moisStabilite.length
+      : 0;
+  return {
+    budget: budgetTotal > 0 ? { depense: depenseTotal, budget: budgetTotal } : null,
+    regularite: joursActifsRegularite(
+      donnees.transactions,
+      donnees.historiquePaiements,
+      new Date(),
+      donnees.historiquesMois.length + 1,
+    ),
+    epargne: {
+      moisMaintenus: streakEpargneMaintenue(
+        sequenceEpargne(donnees.historiquesMois, donnees.epargneMois),
+      ),
+      plafond: 6,
+    },
+    objectifs:
+      actifs.length > 0
+        ? {
+            nombre: actifs.length,
+            avancementMoyen:
+              (actifs.reduce((acc, o) => acc + Math.min(o.actuel / o.cible, 1), 0) /
+                actifs.length) *
+              100,
+          }
+        : null,
+    stabilite:
+      moisStabilite.length >= 2 && moyenne > 0
+        ? {
+            moyenne,
+            variationPct: (Math.sqrt(variance) / moyenne) * 100,
+            nbMois: moisStabilite.length,
+          }
+        : null,
+  };
 }
 
 // Reconstruit le score "tel qu'il était" pour un mois archivé donné
