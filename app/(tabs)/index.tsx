@@ -102,6 +102,7 @@ import { useGuest } from "../GuestContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
+import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import {
   styleSeparateurSectionBureau,
   SurvolBureau,
@@ -3314,6 +3315,7 @@ export default function Dashboard() {
               )}
             </TouchableOpacity>
             {/* Bureau web : bascule clair/sombre, à droite (2026-11-29). */}
+            {estBureauWeb && <BoutonReglagesBureau />}
             {estBureauWeb && <BoutonThemeBureau />}
           </View>
         </View>

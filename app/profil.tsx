@@ -3,7 +3,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { defilerVers } from "../utils/cibleDefilement";
 import * as Sharing from "expo-sharing";
 import {
   useCallback,
@@ -218,6 +219,17 @@ export default function Profil() {
   // voir estComptePremium (utils/premium.ts) pour ce qu'il combine.
   const premium = estComptePremium(objStore.isAdmin, estPremium, simulerNonPremium, isGuest);
   const scrollProfilRef = useRef<ScrollView>(null);
+  // Bureau web (2026-11-29) : `/profil?section=espace` (roue crantée des
+  // en-têtes, app/BoutonReglagesBureau.tsx) défile jusqu'à la section
+  // "ESPACE PARTAGÉ" — défilement seul, n'ouvre jamais la modale de
+  // création (cf. RÈGLE de confirmerOuvertureEspacePartage).
+  const { section: sectionCible } = useLocalSearchParams<{ section?: string }>();
+  const refSectionEspace = useRef<View>(null);
+  useEffect(() => {
+    if (sectionCible !== "espace") return;
+    const minuteur = setTimeout(() => defilerVers(refSectionEspace), 300);
+    return () => clearTimeout(minuteur);
+  }, [sectionCible]);
 
   // RÈGLE (demande du 2026-10-10) : ONBOARDING DE DÉCOUVERTE DE PROFIL —
   // 4 bulles au tout premier accès à Profil, une seule fois PAR UTILISATEUR
@@ -1570,6 +1582,7 @@ export default function Profil() {
             `objStore.isAdmin` ou un `true` en dur — c'est le SEUL point
             d'entrée qui doit décider si cette section est visible,
             jamais un second gardien local à ce fichier. */}
+        <View ref={refSectionEspace} />
         {estEspacePartageActif(objStore.isAdmin) && (
           <CibleTutoriel
             id="profil_espace"
