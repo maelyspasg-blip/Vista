@@ -70,6 +70,7 @@ import { useTutoriel } from "../TutorielContext";
 import { FrequenceEvenement, genererOccurrencesEvenement } from "../../utils/evenements";
 import { getJoursFeries } from "../../utils/joursFeries";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import { SurvolBureau } from "../../components/SurvolBureau";
 import { useEspacePartage } from "../EspacePartageContext";
@@ -2008,7 +2009,17 @@ export default function Planning() {
           >
             Planning
           </Text>
-          <SwitcherEspacePartage />
+          {/* Bureau web : switcher + roue crantée des catégories partagées
+              (garde vue partagée dans BoutonReglagesBureau). Mobile : switcher
+              seul, sans conteneur — en-tête strictement inchangé. */}
+          {estBureauWeb ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <SwitcherEspacePartage />
+              <BoutonReglagesBureau />
+            </View>
+          ) : (
+            <SwitcherEspacePartage />
+          )}
         </View>
         <TouchableOpacity
           style={[

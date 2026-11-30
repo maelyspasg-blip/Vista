@@ -126,6 +126,7 @@ import { useTutoriel } from "../TutorielContext";
 import { TiroirStats } from "../TiroirStats";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import {
   calculerCommun,
@@ -8484,7 +8485,17 @@ export default function Analytics() {
                 {MOIS_LABELS_COMPLETS[MOIS_ACTUEL]} {ANNEE_ACTUELLE}
               </Text>
             </View>
-            <SwitcherEspacePartage />
+            {/* Bureau web : switcher + roue crantée des catégories partagées
+                (garde vue partagée dans BoutonReglagesBureau). Mobile : switcher
+                seul, sans conteneur — en-tête strictement inchangé. */}
+            {estBureauWeb ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <SwitcherEspacePartage />
+                <BoutonReglagesBureau />
+              </View>
+            ) : (
+              <SwitcherEspacePartage />
+            )}
           </View>
           {/* Bureau web : bouton masqué, "Ton bilan" est affiché en
               permanence dans le panneau de droite (blocBilanContenu). */}

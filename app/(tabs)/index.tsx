@@ -101,6 +101,7 @@ import { usePremium } from "../PremiumContext";
 import { useGuest } from "../GuestContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import {
   styleSeparateurSectionBureau,
@@ -3153,7 +3154,17 @@ export default function Dashboard() {
               </Text>
             </View>
             )}
-            <SwitcherEspacePartage />
+            {/* Bureau web : switcher + roue crantée des catégories partagées
+                (garde vue partagée dans BoutonReglagesBureau). Mobile : switcher
+                seul, sans conteneur — en-tête strictement inchangé. */}
+            {estBureauWeb ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <SwitcherEspacePartage />
+                <BoutonReglagesBureau />
+              </View>
+            ) : (
+              <SwitcherEspacePartage />
+            )}
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             {/* RÈGLE À NE JAMAIS CASSER — BUREAU WEB UNIQUEMENT (2026-11-27) :
