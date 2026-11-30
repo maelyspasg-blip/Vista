@@ -12,6 +12,7 @@ import {
 import ArrowRight from "lucide-react-native/icons/arrow-right";
 import User from "lucide-react-native/icons/user";
 import X from "lucide-react-native/icons/x";
+import type { CategorieFusionnee } from "../utils/espacePartage";
 import { useEspacePartage } from "./EspacePartageContext";
 import { Text } from "./Texte";
 import { useEstBureauWeb } from "./useTablette";
@@ -21,7 +22,8 @@ import { useEstBureauWeb } from "./useTablette";
 // de l'en-tête (app/BoutonReglagesBureau.tsx), en vue partagée. Lecture
 // seule : répartit `categoriesFusionnees` (EspacePartageContext, fusion
 // par NOM — utils/espacePartage.ts::fusionnerCategoriesParNom, seule
-// définition) en communes / moi seul / partenaire seul·e. Export NOMMÉ
+// définition) en communes / moi seul / partenaire seul·e, chacune
+// séparée en dépenses et revenus (Entrées). Export NOMMÉ
 // (dans app/, un export par défaut ferait de ce fichier une route Expo
 // Router). Aucune écriture Supabase autorisée dans ce fichier.
 type Props = {
@@ -41,14 +43,17 @@ export function ModaleCartographieCategories({
     couleurPartenaire,
   } = useEspacePartage();
 
+  // "Communes" = même définition que le reste de l'app (P080) : fusionnée
+  // par nom OU badge "Commun" (utils/espacePartage.ts::estCleCommune, déjà
+  // calculé dans fusionnerCategoriesParNom — jamais une règle locale).
   const fusionnees = categoriesFusionnees.filter(
-    (c) => c.fusionnee && c.moiIds.length > 0,
+    (c) => c.fusionnee || c.badge?.texte === "Commun",
   );
   const moiSeul = categoriesFusionnees.filter(
-    (c) => !c.fusionnee && c.moiIds.length > 0,
+    (c) => !c.fusionnee && c.badge?.texte !== "Commun" && c.moiIds.length > 0,
   );
   const partenaireSeul = categoriesFusionnees.filter(
-    (c) => !c.fusionnee && c.moiIds.length === 0,
+    (c) => !c.fusionnee && c.badge?.texte !== "Commun" && c.moiIds.length === 0,
   );
 
   const prenomPartenaire = membrePartenaire?.prenom || "Partenaire";
@@ -56,6 +61,74 @@ export function ModaleCartographieCategories({
   const handleBackdrop = useCallback(() => {
     onClose();
   }, [onClose]);
+
+  // Entrées (revenus) toujours séparées des dépenses — le total commun de
+  // l'app exclut les Entrées (utils/espacePartage.ts::calculerCommun).
+  const depenses = (liste: CategorieFusionnee[]) =>
+    liste.filter((c) => c.type !== "Entrée");
+  const revenus = (liste: CategorieFusionnee[]) =>
+    liste.filter((c) => c.type === "Entrée");
+
+  const pilule = (nom: string, couleur: string) => (
+    <View style={[styles.pilule, { backgroundColor: couleur + "20" }]}>
+      <View style={[styles.pointCouleur, { backgroundColor: couleur }]} />
+      <Text style={styles.textePilule} numberOfLines={1}>
+        {nom}
+      </Text>
+    </View>
+  );
+
+  const rendreSectionCommunes = (titre: string, liste: CategorieFusionnee[]) =>
+    liste.length > 0 ? (
+      <View style={styles.section}>
+        <Text style={styles.sousTitre}>{titre}</Text>
+        {liste.map((cat) =>
+          cat.fusionnee ? (
+            // Même nom des deux côtés : deux pilules reliées par une flèche.
+            <View key={cat.id} style={styles.ligneFusion}>
+              {pilule(cat.nom, couleurMoi)}
+              <View style={styles.fleche}>
+                <ArrowRight size={16} color="#1F3D36" />
+              </View>
+              {/* TODO: nomPartenaire — CategorieFusionnee ne garde que MON
+                  nom (fusion par nom normalisé : trim + casse ignorée, cf.
+                  utils/espacePartage.ts::fusionnerCategoriesParNom) ; le nom
+                  tel que saisi par le partenaire n'est pas encore exposé. */}
+              {pilule(cat.nom, couleurPartenaire)}
+            </View>
+          ) : (
+            // Marquée Commun mais présente d'UN SEUL côté : une seule pilule
+            // (couleur du côté propriétaire) + badge "Commun" — jamais deux
+            // pilules, qui laisseraient croire qu'elle existe chez les deux.
+            <View key={cat.id} style={styles.ligneFusion}>
+              {pilule(cat.nom, cat.moiIds.length > 0 ? couleurMoi : couleurPartenaire)}
+              <View style={styles.badgeCommun}>
+                <Text style={styles.texteBadgeCommun}>Commun</Text>
+              </View>
+            </View>
+          ),
+        )}
+      </View>
+    ) : null;
+
+  const rendreSectionSeul = (
+    titre: string,
+    liste: CategorieFusionnee[],
+    couleur: string,
+  ) =>
+    liste.length > 0 ? (
+      <View style={styles.section}>
+        <Text style={styles.sousTitre}>{titre}</Text>
+        {liste.map((cat) => (
+          <View key={cat.id} style={styles.ligneSeul}>
+            <View style={styles.iconeSeul}>
+              <User size={14} color={couleur} />
+            </View>
+            {pilule(cat.nom, couleur)}
+          </View>
+        ))}
+      </View>
+    ) : null;
 
   if (!visible) return null;
 
@@ -87,114 +160,22 @@ export function ModaleCartographieCategories({
             style={styles.scroll}
             showsVerticalScrollIndicator={false}
           >
-            {/* Section fusionnées */}
-            {fusionnees.length > 0 && (
-              <View style={styles.section}>
-                <Text style={styles.sousTitre}>Catégories communes</Text>
-                {fusionnees.map((cat) => (
-                  <View key={cat.id} style={styles.ligneFusion}>
-                    <View
-                      style={[
-                        styles.pilule,
-                        { backgroundColor: couleurMoi + "20" },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.pointCouleur,
-                          { backgroundColor: couleurMoi },
-                        ]}
-                      />
-                      <Text style={styles.textePilule} numberOfLines={1}>
-                        {cat.nom}
-                      </Text>
-                    </View>
-
-                    <View style={styles.fleche}>
-                      <ArrowRight size={16} color="#1F3D36" />
-                    </View>
-
-                    <View
-                      style={[
-                        styles.pilule,
-                        { backgroundColor: couleurPartenaire + "20" },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.pointCouleur,
-                          { backgroundColor: couleurPartenaire },
-                        ]}
-                      />
-                      <Text style={styles.textePilule} numberOfLines={1}>
-                        {cat.nom}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
+            {/* Communes : dépenses puis revenus (Entrées séparées). */}
+            {rendreSectionCommunes("Dépenses communes", depenses(fusionnees))}
+            {rendreSectionCommunes("Revenus communs", revenus(fusionnees))}
+            {/* Mes catégories seules */}
+            {rendreSectionSeul("Mes dépenses seules", depenses(moiSeul), couleurMoi)}
+            {rendreSectionSeul("Mes revenus seuls", revenus(moiSeul), couleurMoi)}
+            {/* Catégories du partenaire seul·e */}
+            {rendreSectionSeul(
+              `Dépenses de ${prenomPartenaire} seul·e`,
+              depenses(partenaireSeul),
+              couleurPartenaire,
             )}
-
-            {/* Section moi seul */}
-            {moiSeul.length > 0 && (
-              <View style={styles.section}>
-                <Text style={styles.sousTitre}>Mes catégories seules</Text>
-                {moiSeul.map((cat) => (
-                  <View key={cat.id} style={styles.ligneSeul}>
-                    <View style={styles.iconeSeul}>
-                      <User size={14} color={couleurMoi} />
-                    </View>
-                    <View
-                      style={[
-                        styles.pilule,
-                        { backgroundColor: couleurMoi + "20" },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.pointCouleur,
-                          { backgroundColor: couleurMoi },
-                        ]}
-                      />
-                      <Text style={styles.textePilule} numberOfLines={1}>
-                        {cat.nom}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
-
-            {/* Section partenaire seul */}
-            {partenaireSeul.length > 0 && (
-              <View style={styles.section}>
-                <Text style={styles.sousTitre}>
-                  Catégories de {prenomPartenaire} seul·e
-                </Text>
-                {partenaireSeul.map((cat) => (
-                  <View key={cat.id} style={styles.ligneSeul}>
-                    <View style={styles.iconeSeul}>
-                      <User size={14} color={couleurPartenaire} />
-                    </View>
-                    <View
-                      style={[
-                        styles.pilule,
-                        { backgroundColor: couleurPartenaire + "20" },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.pointCouleur,
-                          { backgroundColor: couleurPartenaire },
-                        ]}
-                      />
-                      <Text style={styles.textePilule} numberOfLines={1}>
-                        {cat.nom}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
+            {rendreSectionSeul(
+              `Revenus de ${prenomPartenaire} seul·e`,
+              revenus(partenaireSeul),
+              couleurPartenaire,
             )}
 
             {fusionnees.length === 0 &&
@@ -283,6 +264,17 @@ const styles = StyleSheet.create({
   },
   fleche: {
     marginHorizontal: 2,
+  },
+  badgeCommun: {
+    backgroundColor: "#1D9E7520",
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  texteBadgeCommun: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#1D9E75",
   },
   iconeSeul: {
     marginRight: 6,

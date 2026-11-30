@@ -40,7 +40,7 @@ export function BoutonReglagesBureau() {
               theme === "sombre" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
           },
         ]}
-        accessibilityLabel="Paramètres des catégories partagées"
+        accessibilityLabel="Voir les catégories partagées"
         accessibilityRole="button"
       >
         <Settings size={20} color={texte} />
