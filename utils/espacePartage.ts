@@ -1393,3 +1393,82 @@ export async function marquerRembourse(
     return false;
   }
 }
+
+// RÈGLE À NE JAMAIS CASSER — CORRESPONDANCE DES CATÉGORIES (2026-11-30,
+// migration 20261130230000_category_mappings.sql) : une ligne = (catégorie
+// de l'auteur, catégorie du partenaire, nom de foyer optionnel) dans un
+// espace. INSERT ... ON CONFLICT DO NOTHING (upsert ignoreDuplicates) —
+// jamais d'écrasement, jamais de suppression (aucune policy UPDATE/DELETE
+// en V1). user_id posé explicitement (filtre d'appartenance côté client,
+// en plus de la RLS). Conformément à la RÈGLE en tête de fichier : jamais
+// de throw — `false` / `null` en cas d'erreur (ex. table absente tant que
+// la migration n'est pas appliquée).
+export type PaireCorrespondanceCategories = {
+  userCategoryId: string;
+  partnerCategoryId: string;
+  nomFoyer?: string;
+};
+
+export async function enregistrerCorrespondancesCategories(
+  espaceId: string,
+  userId: string,
+  paires: PaireCorrespondanceCategories[],
+): Promise<boolean> {
+  if (paires.length === 0) return true;
+  try {
+    const { error } = await supabase.from("category_mappings").upsert(
+      paires.map((p) => ({
+        espace_id: espaceId,
+        user_id: userId,
+        user_category_id: p.userCategoryId,
+        partner_category_id: p.partnerCategoryId,
+        nom_foyer: p.nomFoyer?.trim() ? p.nomFoyer.trim() : null,
+      })),
+      {
+        onConflict: "espace_id,user_category_id,partner_category_id",
+        ignoreDuplicates: true,
+      },
+    );
+    if (error) {
+      console.error("Supabase upsert category_mappings a échoué :", error);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("enregistrerCorrespondancesCategories a échoué :", e);
+    return false;
+  }
+}
+
+export type CorrespondanceCategories = {
+  id: string;
+  userCategoryId: string;
+  partnerCategoryId: string;
+  nomFoyer: string | null;
+};
+
+// Lecture des liaisons d'un espace (RLS : membres de l'espace seulement).
+// `null` en cas d'erreur (distinct de "aucune liaison" = tableau vide).
+export async function lireMappingsEspace(
+  espaceId: string,
+): Promise<CorrespondanceCategories[] | null> {
+  try {
+    const { data, error } = await supabase
+      .from("category_mappings")
+      .select("id, user_category_id, partner_category_id, nom_foyer")
+      .eq("espace_id", espaceId);
+    if (error) {
+      console.error("Supabase select category_mappings a échoué :", error);
+      return null;
+    }
+    return (data ?? []).map((r) => ({
+      id: r.id as string,
+      userCategoryId: r.user_category_id as string,
+      partnerCategoryId: r.partner_category_id as string,
+      nomFoyer: (r.nom_foyer as string | null) ?? null,
+    }));
+  } catch (e) {
+    console.error("lireMappingsEspace a échoué :", e);
+    return null;
+  }
+}
