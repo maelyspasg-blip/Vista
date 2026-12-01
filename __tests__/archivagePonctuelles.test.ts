@@ -198,10 +198,20 @@ describe("archivage — événements Planning appliqués sur une Variable", () =
 describe("vérification d'intégrité — montants d'événements déjà effacés (P091)", () => {
   const maintenant = new Date();
   const prefixe = `${maintenant.getFullYear()}-${String(maintenant.getMonth() + 1).padStart(2, "0")}`;
+  // Mois précédent déjà archivé : l'état porte bien le mois en cours
+  // (cf. etatSurMoisEnCours, bug du 2026-12-01) — sans ça, la vérification
+  // est volontairement reportée.
+  const moisPrecedent = new Date(maintenant.getFullYear(), maintenant.getMonth() - 1, 1);
+  const archivePrecedent = {
+    mois: moisPrecedent.getMonth(),
+    annee: moisPrecedent.getFullYear(),
+  };
+  const moisComptagePrecedent = `${moisPrecedent.getFullYear()}-${String(moisPrecedent.getMonth() + 1).padStart(2, "0")}-01`;
 
   it("retrouve le crédit d'un événement appliqué ce mois-ci (50 → 80)", async () => {
     __testArchivage.definirEtatPourTest({
       userId: "test-user-id",
+      dernierMoisArchive: archivePrecedent,
       transactions: [
         { id: "t1", nom: "Marché", montant: 50, enveloppeId: "env-courses", date: `${prefixe}-02` },
       ],
@@ -218,5 +228,49 @@ describe("vérification d'intégrité — montants d'événements déjà effacé
     expect(
       __testArchivage.obtenirEtatPourTest().enveloppes.find((e) => e.id === "env-courses")?.depense,
     ).toBe(80);
+  });
+  // Bug du 2026-12-01 : une Variable PONCTUELLE du mois passé (laissée
+  // intacte par l'archivage, P086) était "corrigée" à 0 car comparée aux
+  // transactions du mois en cours.
+  it("ne remet jamais à zéro une Variable ponctuelle d'un mois passé", async () => {
+    __testArchivage.definirEtatPourTest({
+      userId: "test-user-id",
+      dernierMoisArchive: archivePrecedent,
+      transactions: [],
+      evenements: [],
+      enveloppes: [
+        enveloppe({
+          id: "env-ponctuelle",
+          nom: "Courses exceptionnelles",
+          type: "Variable",
+          depense: 133,
+          budget: 200,
+          recurrente: false,
+          moisComptage: moisComptagePrecedent,
+        }),
+      ],
+    });
+    await __testArchivage.verifierIntegriteDepensesInterne();
+    expect(
+      __testArchivage.obtenirEtatPourTest().enveloppes.find((e) => e.id === "env-ponctuelle")?.depense,
+    ).toBe(133);
+  });
+
+  it("ne corrige rien tant que le mois précédent n'est pas archivé", async () => {
+    const ilYADeuxMois = new Date(maintenant.getFullYear(), maintenant.getMonth() - 2, 1);
+    __testArchivage.definirEtatPourTest({
+      userId: "test-user-id",
+      // Archivage en retard d'un mois : depense porte encore le mois passé.
+      dernierMoisArchive: { mois: ilYADeuxMois.getMonth(), annee: ilYADeuxMois.getFullYear() },
+      transactions: [],
+      evenements: [],
+      enveloppes: [
+        enveloppe({ id: "env-rec", nom: "Restaurant", type: "Variable", depense: 34, budget: 100, recurrente: true }),
+      ],
+    });
+    await __testArchivage.verifierIntegriteDepensesInterne();
+    expect(
+      __testArchivage.obtenirEtatPourTest().enveloppes.find((e) => e.id === "env-rec")?.depense,
+    ).toBe(34);
   });
 });

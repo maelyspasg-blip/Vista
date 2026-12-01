@@ -2539,6 +2539,20 @@ function moisDeRetardArchivage(): number {
   return Math.max(0, diffMois - 1);
 }
 
+// RÈGLE À NE JAMAIS CASSER — ÉTAT SUR LE MOIS EN COURS (bug du
+// 2026-12-01) : vrai seulement si `enveloppes`/`depense` portent bien le
+// mois CALENDAIRE actuel, c.-à-d. mois précédent déjà archivé
+// (dernierMoisArchive connu, aucun mois de retard). Toute vérification
+// périodique qui ÉCRIT depense/payee à partir de la date du jour
+// (intégrité, échéances Fixe, événements financiers) doit s'abstenir tant
+// que c'est faux : sinon elle applique des montants du mois en cours sur
+// un état encore au mois précédent, juste avant que l'archivage ne le
+// fige puis le remette à zéro (montants comptés dans le mauvais mois puis
+// perdus). Elle sera rejouée à la passe suivante, après l'archivage.
+function etatSurMoisEnCours(): boolean {
+  return etat.dernierMoisArchive !== null && moisDeRetardArchivage() === 0;
+}
+
 async function verifierArchivageMoisInterne() {
   if (!etat.userId) return;
 
@@ -2672,14 +2686,54 @@ async function verifierArchivageMoisInterne() {
 async function verifierIntegriteDepensesInterne() {
   if (!etat.userId) return;
 
+  // RÈGLE À NE JAMAIS CASSER — JAMAIS AVANT L'ARCHIVAGE DU MOIS PRÉCÉDENT
+  // (bug du 2026-12-01, bandeau "Une anomalie a empêché la remise à zéro de
+  // plusieurs catégories") : cette vérification compare `depense` aux
+  // transactions du mois CALENDAIRE en cours. Tant que le mois précédent
+  // n'est pas archivé (archivage en attente, échoué, réseau absent au
+  // réveil de l'app après minuit…), `depense` contient encore les montants
+  // de CE mois précédent : la "correction" les remettait à 0 (décembre = 0
+  // transaction) — bloquée par le garde-fou de masse d'appliquerEnveloppes
+  // au-delà du seuil, mais APPLIQUÉE en dessous (ex. une seule catégorie
+  // Variable dépensée), ce qui vidait la catégorie AVANT son snapshot
+  // d'archivage (perte de donnée). On ne vérifie donc que si l'état porte
+  // bien le mois en cours : dernierMoisArchive connu ET aucun mois de
+  // retard. Sinon : on attend la prochaine passe (après l'archivage).
+  if (!etatSurMoisEnCours()) {
+    console.warn(
+      "[store] Vérification d'intégrité reportée : archivage du mois précédent pas encore effectué.",
+    );
+    return;
+  }
+
   const maintenant = new Date();
   const prefixeMoisActuel = premierJourMoisISO(
     maintenant.getFullYear(),
     maintenant.getMonth(),
   ).slice(0, 7);
 
+  // RÈGLE À NE JAMAIS CASSER — CATÉGORIES ACTIVES CE MOIS UNIQUEMENT (bug
+  // du 2026-12-01, cause racine du bandeau "Une anomalie a empêché la
+  // remise à zéro de plusieurs catégories") : une Variable PONCTUELLE
+  // (recurrente faux) d'un mois PASSÉ garde volontairement sa dépense après
+  // archivage (P086 : elle n'appartient qu'à son propre mois, cf. RÈGLE
+  // "REMISE À ZÉRO UNIQUEMENT POUR LES CATÉGORIES PERMANENTES" plus haut).
+  // La comparer aux transactions du mois en cours (forcément 0) la
+  // "corrigeait" à 0 — bloqué par le garde-fou de masse au-delà du seuil,
+  // mais APPLIQUÉ en dessous (perte de la dépense du mois passé). Même règle
+  // que utils/budget.ts::estCategorieActiveCeMois (dupliquée, pas importée,
+  // cf. convention sur moisComptageEffectif) : non supprimée ET (récurrente
+  // OU comptée pour le mois en cours). Ponctuelle sans mois connu : exclue
+  // (jamais corrigée à l'aveugle).
+  const moisISOActuel = premierJourMoisISO(
+    maintenant.getFullYear(),
+    maintenant.getMonth(),
+  );
   const enveloppesVariables = etat.enveloppes.filter(
-    (e) => e.type === "Variable",
+    (e) =>
+      e.type === "Variable" &&
+      !e.supprimeeLe &&
+      (!!e.recurrente || moisComptageEffectif(e) === moisISOActuel),
   );
   if (enveloppesVariables.length === 0) return;
 
@@ -2803,6 +2857,8 @@ function majSuggestionIgnoreeSupabase(enveloppeId: string, ignoree: boolean) {
 }
 
 function verifierEvenementsFinanciersInterne() {
+  // Jamais sur un état encore au mois précédent (cf. etatSurMoisEnCours).
+  if (!etatSurMoisEnCours()) return;
   const aujourdhui = new Date();
   aujourdhui.setHours(0, 0, 0, 0);
 
@@ -2958,6 +3014,8 @@ async function verifierEcheancesFixesInterne() {
 }
 
 async function verifierEcheancesFixesInterneCoeur() {
+  // Jamais sur un état encore au mois précédent (cf. etatSurMoisEnCours).
+  if (!etatSurMoisEnCours()) return;
   const aujourdhui = new Date();
   aujourdhui.setHours(0, 0, 0, 0);
 
