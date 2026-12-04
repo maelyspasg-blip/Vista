@@ -35,6 +35,9 @@ import {
 // (AsyncStorage, clé `icone_enveloppe_${id}`, jamais Supabase) : lu d'abord,
 // sinon auto-détection par le nom (utils/iconeEnveloppe.ts). Composants de
 // présentation : aucune écriture Supabase.
+// MOBILE (2026-12-04, demande explicite) : la carte de Budget affiche
+// l'icône dans la COULEUR DE LA CATÉGORIE (env.couleur), pas en noir — à
+// ne pas « corriger » vers COULEUR_ICONE_ENVELOPPE.
 export const COULEUR_ICONE_ENVELOPPE = "#1F3D36";
 
 const COMPOSANTS: Record<

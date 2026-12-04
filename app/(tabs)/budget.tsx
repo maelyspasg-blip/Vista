@@ -54,7 +54,7 @@ import { couleurLaPlusDistincte } from "../../utils/couleurs";
 import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
 import { ACCENTS_KPI, BandeauKpiBureau, LigneCalculKpi } from "../../components/BandeauKpiBureau";
 import { defilerVers } from "../../utils/cibleDefilement";
-import { useIconesEnveloppes } from "../../components/IconeEnveloppe";
+import { IconeLucide, useIconesEnveloppes } from "../../components/IconeEnveloppe";
 import {
   EnTetePilule,
   ModaleChoixIcone,
@@ -1583,7 +1583,28 @@ export default function Budget() {
             <>
           <View style={styles.envRow}>
             <View style={styles.envNomRow}>
-              <View style={[styles.envDot, { backgroundColor: env.couleur }]} />
+              {/* Mobile (2026-12-04) : icône de catégorie à la place de la
+                  pastille ; appui long = changer l'icône (même modale que
+                  la pilule bureau). onPress reproduit le dépli de la carte :
+                  ce Touchable capte l'appui, sinon un tap sur l'icône ne
+                  déplierait plus rien. */}
+              <TouchableOpacity
+                onPress={() => toggleEnveloppe(env.id)}
+                onLongPress={() =>
+                  setIconeEnEdition({ id: env.id, nom: env.nom, couleur: env.couleur })
+                }
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Icône de ${env.nom}`}
+                accessibilityHint="Appui long pour changer l'icône"
+              >
+                <IconeLucide
+                  nom={iconePour(env.id, env.nom)}
+                  taille={20}
+                  couleur={env.couleur}
+                />
+              </TouchableOpacity>
               <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
                 {env.nom}
               </Text>
@@ -3249,19 +3270,20 @@ export default function Budget() {
       )}
       </ConteneurLargeurBureau>
 
-      {/* Bureau web : choix manuel d'icône d'une carte "pilule". */}
-      {estBureauWeb && (
-        <ModaleChoixIcone
-          visible={iconeEnEdition !== null}
-          couleur={iconeEnEdition?.couleur ?? C.accent}
-          nom={iconeEnEdition?.nom ?? ""}
-          onFermer={() => setIconeEnEdition(null)}
-          onChoisir={(icone) => {
-            if (iconeEnEdition) choisirIcone(iconeEnEdition.id, icone);
-            setIconeEnEdition(null);
-          }}
-        />
-      )}
+      {/* Choix manuel d'icône : pilule bureau web ET, depuis le
+          2026-12-04, appui long sur l'icône de la carte mobile — jamais
+          gardé par estBureauWeb, sinon l'appui long mobile ne
+          s'ouvrirait pas. Stockage local uniquement (AsyncStorage). */}
+      <ModaleChoixIcone
+        visible={iconeEnEdition !== null}
+        couleur={iconeEnEdition?.couleur ?? C.accent}
+        nom={iconeEnEdition?.nom ?? ""}
+        onFermer={() => setIconeEnEdition(null)}
+        onChoisir={(icone) => {
+          if (iconeEnEdition) choisirIcone(iconeEnEdition.id, icone);
+          setIconeEnEdition(null);
+        }}
+      />
 
       {Platform.OS === "ios" && (
         <InputAccessoryView nativeID={ACCESSORY_ID}>

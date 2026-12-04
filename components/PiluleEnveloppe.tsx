@@ -155,7 +155,9 @@ export function EnTetePilule({
   );
 }
 
-// Choix manuel d'icône (bureau web) : grille de tuiles colorées.
+// Choix manuel d'icône (bureau web, et mobile depuis le 2026-12-04 via
+// l'appui long sur la carte de Budget) : grille de tuiles colorées. Modal
+// React Native, maxWidth 90 % — fonctionne sur les deux plateformes.
 export function ModaleChoixIcone({
   visible,
   couleur,
