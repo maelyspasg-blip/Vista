@@ -2556,6 +2556,27 @@ la boucle.
   pour un anniversaire/événement annuel du 29 février — changement d'une
   ligne (cas spécial dans `avancerDe` pour `nbMois === 12` uniquement).
 
+### 2026-12-04 — Liaisons de catégories au départ d'un membre (décision de Maëlys)
+
+- **Doute rencontré** : relevé en revue sécurité du 2026-12-04 — un membre
+  qui quitte un espace de 3+ membres laisse des `category_mappings` que plus
+  personne ne peut supprimer (policy DELETE = auteur ET membre).
+- **Décision prise** (par Maëlys, explicite) : suppression en cascade au
+  départ. Implémentée par un trigger `AFTER DELETE` sur `membres_espace`
+  plutôt qu'en modifiant `quitter_espace_partage()` (RÈGLE protégée) : couvre
+  tous les chemins de départ. Périmètre retenu pour « liés à ce membre » :
+  ses propres liaisons ET celles des autres membres pointant vers une de ses
+  catégories, dans l'espace quitté uniquement.
+- **Pourquoi** : les liaisons vers une catégorie qui n'est plus visible dans
+  l'espace n'ont plus de sens ; trigger = garantie côté serveur, aucun
+  changement client nécessaire.
+- **Fichiers concernés** :
+  `supabase/migrations/20261204120000_category_mappings_depart_membre.sql`
+  (**à appliquer manuellement dans le dashboard**).
+- **À reconsidérer si** : Maëlys veut conserver les liaisons des membres
+  restants vers les catégories du membre parti (retirer la clause
+  `partner_category_id in (...)`).
+
 Gabarit :
 
 ### [Date/heure] Contexte court
@@ -4409,6 +4430,8 @@ RLS / migrations), réalisé par deux passes de lecture exhaustive : tout
 | `televerserAvatar` | `profils` (avatar_url) | ✅ | n/a | n/a |
 | RPC espace partagé (`creer_espace_partage`, `rejoindre_espace_par_code`, `quitter_espace_partage`, `modifier_mode_balance_espace`, `fusionner_evenements`) | — | `security definer`, identité toujours dérivée de `auth.uid()` côté serveur | ✅ (ex. `quitter_espace_partage` côté `profil.tsx`) | n/a |
 | `supprimerDonneesUtilisateur` (Edge Function partagée) | `transactions`, `evenements`, `historique_paiements`, `snapshots_mois` (+ enfants), `objectifs`, `enveloppes`, `profils` | ✅ toutes scopées `user_id` | n/a (déclenché par `delete-account`/`cleanup-expired-guests`) | n/a |
+| `supprimerMappingCategorie` (`utils/espacePartage.ts`, ajouté le 2026-11-30) | `category_mappings` (DELETE) | ✅ `.eq("id")` + `.eq("user_id")`, doublé de la policy `category_mappings_delete_auteur` (auteur ET membre) ; `.select()` → `false` si la RLS supprime 0 ligne | ✅ **`window.confirm`** (« Cette suppression est définitive. ») — **exception volontaire à `Alert.alert`** : la cartographie n'existe que sur bureau web, où `Alert.alert` de react-native-web n'affiche rien | ✅ `suppression_correspondance_categories` (best-effort) |
+| Trigger `membres_espace_depart_supprime_category_mappings` (serveur, `20261204120000_category_mappings_depart_membre.sql`, 2026-12-04) | `category_mappings` (DELETE au départ d'un membre) | ✅ `espace_id = old.espace_id` ET (`user_id = old.user_id` OU catégorie partenaire appartenant à `old.user_id`) | ✅ indirecte — confirmation de « Quitter l'espace » (`app/profil.tsx`) | ✅ `suppression_correspondances_depart_espace` (best-effort, bloc exception isolé) |
 
 **⚠️ Ligne `supprimerEnveloppe` ci-dessus DEVENUE HISTORIQUE (2026-09-18)** :
 décrit l'état du 2026-09-12. Deux décisions produit successives ont changé
@@ -4454,6 +4477,7 @@ Les 48 migrations ont été lues intégralement. **Toutes les tables trouvées o
 | `remboursements_espace` | ✅ | SELECT/INSERT scopées `est_membre_espace()`, pas d'UPDATE/DELETE (append-only, voulu) |
 | `enveloppes`/`transactions` — lecture partenaire | ✅ | `enveloppes_select_espace_partage`/`transactions_select_espace_partage` : accès en LECTURE complet une fois lié (décision produit assumée et documentée, jamais l'écriture) |
 | `evenements` — écriture partenaire | ✅ | UPDATE/DELETE cross-compte restreints à `visibilite = 'commun'`, plus étroit que la policy SELECT correspondante |
+| `category_mappings` (2026-11-30) | ✅ | SELECT `est_membre_espace()` ; INSERT auteur + membre + propriété des 2 catégories ; DELETE auteur + membre ; **aucune UPDATE**. Vérifié en prod (`pg_policies`) le 2026-12-04 : exactement ces 3 policies. Départ d'un membre : trigger `security definer` (cf. table A) |
 
 **Fonctions `security definer`** (`est_membre_espace`, `creer_espace_partage`, `rejoindre_espace_par_code`, `quitter_espace_partage`, `partage_un_espace_avec`, `fusionner_evenements`, `modifier_mode_balance_espace`, `epargne_mois_partenaire`, `couleur_espace_partage_partenaire`) : **toutes revalident `auth.uid()` en interne**, aucune ne fait confiance à un `user_id`/`espace_id` fourni par le client pour établir l'identité de l'appelant. Un seul cas nuancé : `desactiver_expiration_espace(p_espace_id)`, jamais exposée en RPC publique (appelée uniquement en interne par `rejoindre_espace_par_code`, déjà validée) mais sans revalidation propre — **corrigé** (voir Points de vulnérabilité).
 

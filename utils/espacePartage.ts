@@ -1398,8 +1398,11 @@ export async function marquerRembourse(
 // migration 20261130230000_category_mappings.sql) : une ligne = (catégorie
 // de l'auteur, catégorie du partenaire, nom de foyer optionnel) dans un
 // espace. INSERT ... ON CONFLICT DO NOTHING (upsert ignoreDuplicates) —
-// jamais d'écrasement, jamais de suppression (aucune policy UPDATE/DELETE
-// en V1). user_id posé explicitement (filtre d'appartenance côté client,
+// jamais d'écrasement ; l'insertion ne supprime jamais rien. Suppression
+// UNIQUEMENT via supprimerMappingCategorie (auteur seul, policy DELETE
+// category_mappings_delete_auteur, 2026-11-30) ou, au départ d'un membre,
+// par le trigger serveur 20261204120000_category_mappings_depart_membre.sql.
+// Aucune policy UPDATE. user_id posé explicitement (filtre d'appartenance côté client,
 // en plus de la RLS). Conformément à la RÈGLE en tête de fichier : jamais
 // de throw — `false` / `null` en cas d'erreur (ex. table absente tant que
 // la migration n'est pas appliquée).
@@ -1442,6 +1445,9 @@ export async function enregistrerCorrespondancesCategories(
 
 export type CorrespondanceCategories = {
   id: string;
+  // Auteur de la liaison : seul lui peut la supprimer (policy DELETE
+  // category_mappings_delete_auteur : user_id = auth.uid()).
+  auteurId: string;
   userCategoryId: string;
   partnerCategoryId: string;
   nomFoyer: string | null;
@@ -1455,7 +1461,7 @@ export async function lireMappingsEspace(
   try {
     const { data, error } = await supabase
       .from("category_mappings")
-      .select("id, user_category_id, partner_category_id, nom_foyer")
+      .select("id, user_id, user_category_id, partner_category_id, nom_foyer")
       .eq("espace_id", espaceId);
     if (error) {
       console.error("Supabase select category_mappings a échoué :", error);
@@ -1463,6 +1469,7 @@ export async function lireMappingsEspace(
     }
     return (data ?? []).map((r) => ({
       id: r.id as string,
+      auteurId: r.user_id as string,
       userCategoryId: r.user_category_id as string,
       partnerCategoryId: r.partner_category_id as string,
       nomFoyer: (r.nom_foyer as string | null) ?? null,
@@ -1470,5 +1477,43 @@ export async function lireMappingsEspace(
   } catch (e) {
     console.error("lireMappingsEspace a échoué :", e);
     return null;
+  }
+}
+
+// RÈGLE À NE JAMAIS CASSER — SUPPRESSION D'UNE LIAISON DE CATÉGORIES
+// (2026-11-30, policy DELETE category_mappings_delete_auteur : user_id =
+// auth.uid() ET membre de l'espace) : opération destructive, donc les 3
+// garde-fous de CLAUDE.md —
+//   1. filtre d'appartenance explicite côté client (.eq("user_id")) en plus
+//      de la RLS, et .eq("id") — jamais de DELETE sans WHERE ;
+//   2. confirmation explicite : à la charge de l'appelant
+//      (app/ModaleCartographieCategories.tsx) AVANT l'appel ;
+//   3. journal audit_operations (best-effort, ne bloque jamais).
+// `.select()` après le delete : la RLS supprime 0 ligne SANS erreur si
+// l'appelant n'est pas l'auteur — renvoie alors `false` (jamais un faux
+// succès). Jamais de throw (RÈGLE en tête de fichier).
+export async function supprimerMappingCategorie(
+  mappingId: string,
+  userId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from("category_mappings")
+      .delete()
+      .eq("id", mappingId)
+      .eq("user_id", userId)
+      .select("id, espace_id, user_category_id, partner_category_id, nom_foyer");
+    if (error) {
+      console.error("Supabase delete category_mappings a échoué :", error);
+      return false;
+    }
+    if (!data || data.length === 0) return false;
+    journaliserOperationAuditEspace("suppression_correspondance_categories", {
+      mapping: data[0],
+    });
+    return true;
+  } catch (e) {
+    console.error("supprimerMappingCategorie a échoué :", e);
+    return false;
   }
 }

@@ -8,6 +8,11 @@
 -- dans un espace, avec un nom de "foyer" optionnel. Écrite UNIQUEMENT par
 -- utils/espacePartage.ts::enregistrerCorrespondancesCategories, en
 -- INSERT ... ON CONFLICT DO NOTHING. Aucune policy UPDATE ni DELETE en V1.
+-- [Note du 2026-12-04, commentaire seulement, SQL inchangé] : n'est plus
+-- vrai pour DELETE — policy category_mappings_delete_auteur ajoutée le
+-- 2026-11-30 (20261130233000_category_mappings_delete.sql), et suppression
+-- au départ d'un membre par trigger (20261204120000_category_mappings_
+-- depart_membre.sql). Toujours aucune policy UPDATE.
 
 create table if not exists public.category_mappings (
   id uuid primary key default gen_random_uuid(),

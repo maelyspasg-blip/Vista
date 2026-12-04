@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 // Import icône par icône (jamais la racine du paquet Lucide).
 import Settings from "lucide-react-native/icons/settings";
 import { useCouleursTexteVista } from "./couleursTexteVista";
 import { useEspacePartage } from "./EspacePartageContext";
-import { ModaleCartographieCategories } from "./ModaleCartographieCategories";
+import { ERREUR, ModaleCartographieCategories } from "./ModaleCartographieCategories";
 import { useTheme } from "./ThemeContext";
+import { Text } from "./Texte";
 import { useEstBureauWeb } from "./useTablette";
 
 // RÈGLE À NE JAMAIS CASSER — ROUE CRANTÉE DES CATÉGORIES PARTAGÉES, BUREAU
@@ -13,7 +14,8 @@ import { useEstBureauWeb } from "./useTablette";
 // <SwitcherEspacePartage /> dans l'en-tête des 4 onglets. Visible seulement
 // sur bureau web, en vue partagée active, dans un espace — sinon `null`
 // (le garde est ICI, le site d'appel n'a rien à vérifier). Ouvre
-// ModaleCartographieCategories (lecture seule). Icône et retour d'appui
+// ModaleCartographieCategories (page plein écran) ; badge rouge = nombre
+// de liaisons non enregistrées. Icône et retour d'appui
 // suivent le thème (useCouleursTexteVista, même motif que
 // BoutonThemeBureau) — jamais #1F3D36 en dur sur le fond de page. Export
 // NOMMÉ : dans app/, un export par défaut ferait de ce fichier une route
@@ -24,6 +26,9 @@ export function BoutonReglagesBureau() {
   const { texte } = useCouleursTexteVista();
   const { theme } = useTheme();
   const [modaleVisible, setModaleVisible] = useState(false);
+  // Liaisons non enregistrées dans la cartographie (brouillon conservé à
+  // la fermeture) → petit badge rouge sur la roue.
+  const [enAttente, setEnAttente] = useState(0);
 
   if (!estBureau || vueActive !== "partage" || !estDansUnEspace) {
     return null;
@@ -44,11 +49,17 @@ export function BoutonReglagesBureau() {
         accessibilityRole="button"
       >
         <Settings size={20} color={texte} />
+        {enAttente > 0 && (
+          <View style={styles.badge} pointerEvents="none">
+            <Text style={styles.texteBadge}>{enAttente > 9 ? "9+" : enAttente}</Text>
+          </View>
+        )}
       </Pressable>
 
       <ModaleCartographieCategories
         visible={modaleVisible}
         onClose={() => setModaleVisible(false)}
+        onEnAttenteChange={setEnAttente}
       />
     </>
   );
@@ -63,4 +74,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "transparent",
   },
+  badge: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    backgroundColor: ERREUR,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  texteBadge: { fontSize: 10, fontWeight: "700", color: "#FFFFFF", lineHeight: 12 },
 });
