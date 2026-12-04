@@ -627,8 +627,10 @@ export default function Budget() {
   };
 
   // RÈGLE À NE JAMAIS CASSER — MÊME STYLE QUE renderCarteCategorie (Moi) :
-  // réutilise volontairement styles.envCard/envRow/envNomRow/envDot/envNom/
-  // envRowRight/envMontant + BarreProgression pour un rendu visuellement
+  // réutilise volontairement styles.envCard/envRow/envNomRow/envNom/
+  // envRowRight/envMontant + l'icône de catégorie (IconeLucide 20px, couleur
+  // de la catégorie, affichage seul — depuis le 2026-12-04, à la place de
+  // la pastille envDot, comme la carte Moi) + BarreProgression pour un rendu visuellement
   // identique à la vue "Moi" — cf. demande explicite "même design, mêmes
   // jauges". Volontairement SANS le détail interactif de renderCarteCategorie
   // (delta vs mois dernier, historique, liste de transactions dépliable,
@@ -687,7 +689,14 @@ export default function Budget() {
           <>
         <View style={styles.envRow}>
           <View style={styles.envNomRow}>
-            <View style={[styles.envDot, { backgroundColor: item.couleur }]} />
+            {/* Icône de catégorie comme la carte Moi mobile (2026-12-04),
+                AFFICHAGE SEUL : pas d'appui long ni de choix d'icône sur une
+                carte partagée (lecture seule, cf. RÈGLE ci-dessus). */}
+            <IconeLucide
+              nom={iconePour(item.id, item.nom)}
+              taille={20}
+              couleur={item.couleur}
+            />
             <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
               {item.nom}
             </Text>
@@ -3933,7 +3942,6 @@ const styles = StyleSheet.create({
   },
   envNom: { fontSize: 16, fontWeight: "700", flexShrink: 1 },
   envNomRow: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, marginRight: 8 },
-  envDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
   envRowRight: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 },
   envMontant: { fontSize: 14, fontWeight: "700", flexShrink: 0 },
   chevron: { fontSize: 14, fontWeight: "700" },
