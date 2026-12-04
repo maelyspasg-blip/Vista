@@ -4473,7 +4473,7 @@ Les 48 migrations ont été lues intégralement. **Toutes les tables trouvées o
 | `enveloppes`, `transactions`, `objectifs`, `evenements`, `profils`, `snapshots_mois`, `historique_paiements`, `modeles_depenses` | ✅ | SELECT/INSERT/UPDATE/DELETE toutes `auth.uid() = user_id`, symétriques |
 | `snapshot_enveloppes`, `snapshot_objectifs` | ✅ | scopées via `snapshots_mois.user_id`, cohérent sur les 4 commandes |
 | `espaces_partages`, `membres_espace` | ✅ | scopées via `est_membre_espace()` / rôle propriétaire — historique de 2 policies trop larges, **corrigées avant l'état actuel** (voir points de vulnérabilité) |
-| `audit_operations` | ✅ | SELECT/INSERT `user_id`, **aucune UPDATE/DELETE** (voulu — journal immuable) |
+| `audit_operations` | ✅ | SELECT/INSERT `user_id`, **aucune UPDATE/DELETE** (voulu — journal immuable). **2026-12-04, 🔴 RGPD corrigé** : la FK `user_id → auth.users` n'avait pas de règle `ON DELETE` et bloquait la suppression de compte (5 comptes en prod) — passée en `ON DELETE SET NULL` (anonymisation, décision de Maëlys, `20261204140000_audit_operations_user_id_set_null.sql`). Limite : `details` peut encore contenir des identifiants |
 | `remboursements_espace` | ✅ | SELECT/INSERT scopées `est_membre_espace()`, pas d'UPDATE/DELETE (append-only, voulu) |
 | `enveloppes`/`transactions` — lecture partenaire | ✅ | `enveloppes_select_espace_partage`/`transactions_select_espace_partage` : accès en LECTURE complet une fois lié (décision produit assumée et documentée, jamais l'écriture) |
 | `evenements` — écriture partenaire | ✅ | UPDATE/DELETE cross-compte restreints à `visibilite = 'commun'`, plus étroit que la policy SELECT correspondante |
