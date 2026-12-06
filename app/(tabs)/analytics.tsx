@@ -8,6 +8,7 @@ import {
   Animated,
   Dimensions,
   Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -956,6 +957,30 @@ const PROPS_TRANSITION_OPACITE_WEB = {
   style: { transition: "opacity 0.15s ease" },
 } as object;
 
+// Mobile (2026-12-06) : total au-dessus d'une barre en format compact —
+// la colonne ne fait qu'~21px avec 12 mois affichés, "1 234 €" à 13px
+// chevaucherait les voisines. "850" / "1,2k" / "12k", suffixe "€" seulement
+// quand la colonne a la place (avecEuro).
+function formaterEurosCompact(v: number, avecEuro: boolean): string {
+  const s =
+    v < 1000
+      ? `${Math.round(v)}`
+      : v < 10000
+        ? `${(v / 1000).toFixed(1).replace(".", ",").replace(",0", "")}k`
+        : `${Math.round(v / 1000)}k`;
+  return avecEuro ? `${s}€` : s;
+}
+// Rayon des coins SUPÉRIEURS du segment du haut de chaque barre (2026-12-06).
+const RAYON_SOMMET_BARRE = 4;
+// Rectangle aux deux coins du haut arrondis, bas droit (jointif avec le
+// segment du dessous) — <Rect rx> arrondirait les 4 coins.
+function cheminSommetArrondi(x: number, y: number, l: number, h: number, r: number): string {
+  return (
+    `M ${x} ${y + h} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} ` +
+    `L ${x + l - r} ${y} Q ${x + l} ${y} ${x + l} ${y + r} L ${x + l} ${y + h} Z`
+  );
+}
+
 // Hauteur minimale d'un segment pour y afficher son label en son centre —
 // en dessous, le texte déborderait du segment ou serait illisible.
 // Révision du 2026-11-29 : 14px suffisent au libellé 11px centré
@@ -993,11 +1018,19 @@ function GraphiqueBarresEmpilees({
   // CHART_W, comportement mobile strictement inchangé.
   largeur?: number;
   hauteur?: number;
-  // RÈGLE (2026-11-29, demande explicite) : bureau web uniquement — total
-  // au-dessus de chaque barre ; au survol de la COLONNE entière, le total
-  // s'efface et le montant de chaque segment apparaît en son centre
-  // (masqué sous 6 % de la barre), transition d'opacité 0.15s. Absent
-  // (mobile) : aucun libellé, comme avant.
+  // RÈGLE (2026-11-29, demande explicite) : bureau web — au survol de la
+  // COLONNE entière, le total s'efface et le montant de chaque segment
+  // apparaît en son centre (masqué sous 6 % de la barre), transition
+  // d'opacité 0.15s.
+  // Révision du 2026-12-06 (demande explicite) : le TOTAL au-dessus de
+  // chaque barre s'affiche sur mobile aussi (format compact, cf.
+  // formaterEurosCompact). Mobile (survolBureau absent) : tap sur une barre
+  // → encart fixe en haut du graphique (segments du mois, du haut vers le
+  // bas, montant en mode €, % en mode %) et autres barres estompées ; tap
+  // suivant (même barre, colonne vide, encart, ou ailleurs dans le
+  // graphique) → fermé ; tap sur une autre barre → bascule sur elle.
+  // Partout : seul le segment du HAUT de chaque barre a ses coins
+  // supérieurs arrondis, segments jointifs sans espace.
   survolBureau?: boolean;
   // Bureau web (2026-11-29) : filtre de catégorie partagé entre graphiques
   // (libellé, casse ignorée). Les autres segments passent à 0.25 ; le
@@ -1008,6 +1041,7 @@ function GraphiqueBarresEmpilees({
 }) {
   const cleActive = categorieActive?.trim().toLowerCase() ?? null;
   const [colonneSurvolee, setColonneSurvolee] = useState<number | null>(null);
+  const [barreTouchee, setBarreTouchee] = useState<number | null>(null);
   const { texte: COULEUR_LIBELLE_SEGMENT } = useCouleursTexteVista();
   const chartW = largeur ?? CHART_W;
   const chartH = hauteur ?? CHART_H;
@@ -1035,9 +1069,22 @@ function GraphiqueBarresEmpilees({
   const espacement = n > 0 ? largeurUtile / n : largeurUtile;
   const largeurBarre = Math.min(28, espacement * 0.55);
   const hauteurUtile = chartH - 10;
+  // Mobile : barre touchée (ignorée si l'index n'existe plus après un
+  // changement de période/filtre, ou si le mois est vide).
+  const tapMobile = !survolBureau;
+  const barreActive =
+    tapMobile && barreTouchee !== null && barreTouchee < n && totauxParMois[barreTouchee] > 0
+      ? barreTouchee
+      : null;
+  const totalCompactAvecEuro = espacement >= 30;
+  const tailleTotalMobile = espacement < 24 ? 8 : 9;
+  // Segments de la barre touchée, du haut vers le bas (ordre visuel).
+  const segmentsBarreActive =
+    barreActive === null
+      ? []
+      : series.filter((s) => s.donnees[barreActive] > 0).reverse();
 
-  return (
-    <View>
+  const graphique = (
       <View style={{ width: chartW, position: "relative" }}>
       <Svg width={chartW} height={chartH + 24 + PADDING_HAUT}>
         {ticks.map((t) => {
@@ -1072,9 +1119,16 @@ function GraphiqueBarresEmpilees({
           const xBarre =
             margeGauche + espacement * i + (espacement - largeurBarre) / 2;
           let yCumul = PADDING_HAUT + chartH + 5;
+          // Segment du haut = dernière série non nulle (empilement du bas
+          // vers le haut dans l'ordre de `series`).
+          let indexSommet = -1;
+          series.forEach((s, k) => {
+            if (s.donnees[i] > 0) indexSommet = k;
+          });
+          const opaciteColonne = barreActive !== null && barreActive !== i ? 0.35 : 1;
           return (
             <Fragment key={i}>
-              {series.map((s) => {
+              {series.map((s, k) => {
                 const valeur = s.donnees[i];
                 if (valeur <= 0) return null;
                 const hauteurSegment =
@@ -1087,27 +1141,37 @@ function GraphiqueBarresEmpilees({
                 // (€ ou %) — format "1 234 €" (espace normale, sans
                 // décimale).
                 const texteSegment = formaterEurosEntiers(valeur);
+                const estActive =
+                  !!cleActive && s.label.trim().toLowerCase() === cleActive;
+                const propsSegment = {
+                  fill: s.couleur,
+                  opacity:
+                    (cleActive && !estActive ? 0.25 : 1) * opaciteColonne,
+                  stroke: estActive ? "#FFFFFF" : undefined,
+                  strokeWidth: estActive ? 1.5 : 0,
+                };
                 return (
                   <Fragment key={s.cle}>
-                    <Rect
-                      x={xBarre}
-                      y={yCumul}
-                      width={largeurBarre}
-                      height={hauteurSegment}
-                      fill={s.couleur}
-                      rx={2}
-                      opacity={
-                        cleActive && s.label.trim().toLowerCase() !== cleActive ? 0.25 : 1
-                      }
-                      stroke={
-                        cleActive && s.label.trim().toLowerCase() === cleActive
-                          ? "#FFFFFF"
-                          : undefined
-                      }
-                      strokeWidth={
-                        cleActive && s.label.trim().toLowerCase() === cleActive ? 1.5 : 0
-                      }
-                    />
+                    {k === indexSommet ? (
+                      <Path
+                        d={cheminSommetArrondi(
+                          xBarre,
+                          yCumul,
+                          largeurBarre,
+                          hauteurSegment,
+                          Math.min(RAYON_SOMMET_BARRE, largeurBarre / 2, hauteurSegment),
+                        )}
+                        {...propsSegment}
+                      />
+                    ) : (
+                      <Rect
+                        x={xBarre}
+                        y={yCumul}
+                        width={largeurBarre}
+                        height={hauteurSegment}
+                        {...propsSegment}
+                      />
+                    )}
                     {/* Libellé masqué si le segment fait moins de 6 % de la
                         hauteur de SA barre (valeur / total du mois), ou si
                         sa hauteur ne laisse pas la place au texte 11px
@@ -1136,21 +1200,23 @@ function GraphiqueBarresEmpilees({
                   </Fragment>
                 );
               })}
-              {survolBureau && (
-                <SvgText
-                  fontFamily={POLICE_GRAPHIQUE}
-                  x={xBarre + largeurBarre / 2}
-                  y={yCumul - 6}
-                  fontSize={13}
-                  fontWeight="700"
-                  fill={COULEUR_LIBELLE_SEGMENT}
-                  textAnchor="middle"
-                  opacity={colonneSurvolee === i ? 0 : 1}
-                  {...PROPS_TRANSITION_OPACITE_WEB}
-                >
-                  {formaterEurosEntiers(total)}
-                </SvgText>
-              )}
+              {/* Total au-dessus de la barre — bureau ET mobile
+                  (2026-12-06) ; compact sur mobile. */}
+              <SvgText
+                fontFamily={POLICE_GRAPHIQUE}
+                x={xBarre + largeurBarre / 2}
+                y={yCumul - 6}
+                fontSize={survolBureau ? 13 : tailleTotalMobile}
+                fontWeight="700"
+                fill={COULEUR_LIBELLE_SEGMENT}
+                textAnchor="middle"
+                opacity={survolBureau && colonneSurvolee === i ? 0 : opaciteColonne}
+                {...(survolBureau ? PROPS_TRANSITION_OPACITE_WEB : {})}
+              >
+                {survolBureau
+                  ? formaterEurosEntiers(total)
+                  : formaterEurosCompact(total, totalCompactAvecEuro)}
+              </SvgText>
             </Fragment>
           );
         })}
@@ -1210,7 +1276,81 @@ function GraphiqueBarresEmpilees({
             } as unknown as ViewProps)}
           />
         ))}
+      {/* Mobile : zones de tap, une par colonne (même géométrie que les
+          zones de survol bureau). */}
+      {tapMobile &&
+        labels.map((_, i) => (
+          <Pressable
+            key={`tap-${i}`}
+            onPress={() =>
+              setBarreTouchee(totauxParMois[i] > 0 && barreActive !== i ? i : null)
+            }
+            accessibilityRole="button"
+            accessibilityLabel={`${labels[i]} : ${formaterEurosEntiers(totauxParMois[i])}`}
+            style={{
+              position: "absolute",
+              left: margeGauche + espacement * i,
+              top: 0,
+              width: espacement,
+              height: PADDING_HAUT + chartH + 5,
+            }}
+          />
+        ))}
+      {/* Mobile : encart fixe en haut du graphique (pas de décalage de mise
+          en page) — tap dessus pour le fermer. */}
+      {barreActive !== null && (
+        <Pressable
+          onPress={() => setBarreTouchee(null)}
+          accessibilityRole="button"
+          accessibilityLabel="Fermer le détail"
+          style={[
+            styles.encartBarreMobile,
+            {
+              left: margeGauche,
+              right: PADDING_X,
+              backgroundColor: C.carte,
+              borderColor: C.carteBorder,
+            },
+          ]}
+        >
+          <Text style={[styles.encartBarreTitre, { color: C.texte }]}>
+            {labels[barreActive]} · {formaterEurosEntiers(totauxParMois[barreActive])}
+          </Text>
+          {segmentsBarreActive.map((s) => {
+            const v = s.donnees[barreActive];
+            return (
+              <View key={s.cle} style={styles.encartBarreLigne}>
+                <View style={[styles.legendeDot, { backgroundColor: s.couleur }]} />
+                <Text
+                  style={[styles.encartBarreTexte, { color: C.texteMuted }]}
+                  numberOfLines={1}
+                >
+                  {s.label}
+                </Text>
+                <Text style={[styles.encartBarreValeur, { color: C.texte }]}>
+                  {mode === "pct"
+                    ? `${Math.round((v / totauxParMois[barreActive]) * 100)} %`
+                    : formaterEurosEntiers(v)}
+                </Text>
+              </View>
+            );
+          })}
+        </Pressable>
+      )}
       </View>
+  );
+
+  return (
+    <View>
+      {/* Mobile, encart ouvert : un tap ailleurs dans le graphique (axe,
+          libellés de mois) le ferme ; la légende garde ses propres taps. */}
+      <Pressable
+        disabled={barreActive === null}
+        onPress={() => setBarreTouchee(null)}
+        accessible={false}
+      >
+        {graphique}
+      </Pressable>
       <View style={styles.legendeRow}>
         {series.map((s) => {
           const contenu = (
@@ -10061,6 +10201,21 @@ const styles = StyleSheet.create({
   legendeRow: { flexDirection: "row", flexWrap: "wrap", gap: 14, rowGap: 8, marginTop: 12 },
   legendeItem: { flexDirection: "row", alignItems: "center", gap: 5 },
   legendeDot: { width: 9, height: 9, borderRadius: 2 },
+  // Mobile : encart de détail d'une barre empilée (GraphiqueBarresEmpilees).
+  encartBarreMobile: {
+    position: "absolute",
+    top: 0,
+    zIndex: 2,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 4,
+  },
+  encartBarreTitre: { fontSize: 12, fontWeight: "700", marginBottom: 2 },
+  encartBarreLigne: { flexDirection: "row", alignItems: "center", gap: 6 },
+  encartBarreTexte: { fontSize: 12, flex: 1 },
+  encartBarreValeur: { fontSize: 12, fontWeight: "600" },
   legendeTexte: { fontSize: 11, color: "#999", fontWeight: "600" },
   evolutionTapZones: { position: "absolute", top: 0, left: 0 },
   evolutionTapZone: { position: "absolute", top: 0, width: 32 },
