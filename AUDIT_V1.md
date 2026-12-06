@@ -4432,6 +4432,25 @@ RLS / migrations), réalisé par deux passes de lecture exhaustive : tout
 | `supprimerDonneesUtilisateur` (Edge Function partagée) | `transactions`, `evenements`, `historique_paiements`, `snapshots_mois` (+ enfants), `objectifs`, `enveloppes`, `profils` | ✅ toutes scopées `user_id` | n/a (déclenché par `delete-account`/`cleanup-expired-guests`) | n/a |
 | `supprimerMappingCategorie` (`utils/espacePartage.ts`, ajouté le 2026-11-30) | `category_mappings` (DELETE) | ✅ `.eq("id")` + `.eq("user_id")`, doublé de la policy `category_mappings_delete_auteur` (auteur ET membre) ; `.select()` → `false` si la RLS supprime 0 ligne | ✅ **`window.confirm`** (« Cette suppression est définitive. ») — **exception volontaire à `Alert.alert`** : la cartographie n'existe que sur bureau web, où `Alert.alert` de react-native-web n'affiche rien | ✅ `suppression_correspondance_categories` (best-effort) |
 | Trigger `membres_espace_depart_supprime_category_mappings` (serveur, `20261204120000_category_mappings_depart_membre.sql`, 2026-12-04) | `category_mappings` (DELETE au départ d'un membre) | ✅ `espace_id = old.espace_id` ET (`user_id = old.user_id` OU catégorie partenaire appartenant à `old.user_id`) | ✅ indirecte — confirmation de « Quitter l'espace » (`app/profil.tsx`) | ✅ `suppression_correspondances_depart_espace` (best-effort, bloc exception isolé) |
+| `fusionnerCategorieSupprimee` (`app/store.ts`, 2026-12-06, vue des mois archivés) | `transactions` (UPDATE `enveloppe_id` source → cible, **mois non archivés uniquement** — les transactions archivées restent appariées par id à leur ligne de snapshot), `enveloppes` (`depense` du mois en cours : la cible reçoit exactement ce que la source perd, transactions + événements Planning appliqués ; nom), `snapshot_enveloppes`/`evenements` (nom exact de la cible, via `renommerParNomInterne`) | ✅ cible relue en base (`user_id`, non supprimée) ; `.in("id")` + `.in("enveloppe_id", sources)` + `.eq("user_id")` ; source jamais supprimée en dur (suppression douce conservée, FK `snapshot_enveloppes` sans ON DELETE) ; montants archivés jamais modifiés ; renommage **attendu avant** l'écriture de `depense` (évite la course où `appliquerEnveloppes` remettait `ancienNom` en base) | ✅ `Alert.alert` natif / `window.confirm` web (« Cette fusion est définitive. »), `app/VueMoisArchive.tsx` | ✅ `fusion_categorie_supprimee` (best-effort, dès que les transactions ont bougé) |
+
+**Fusion d'une catégorie supprimée — risques résiduels acceptés (revue du 2026-12-06)** :
+corrigés avant commit : course `nom` (renommage attendu avant `depense`),
+transfert limité aux transactions du mois en cours, arrondi à 2 décimales,
+libellé « non archivées ». Le transfert de `depense` n'a lieu
+qu'après un renommage réussi (sinon `appliquerEnveloppes` pouvait remettre
+`ancienNom` en base après un renommage partiel, et une nouvelle tentative
+retransférer la part « événements »). Laissés ouverts (🟡, aucun montant
+archivé ni transaction touchés, la dérive éventuelle de la cible est
+corrigée par `verifierIntegriteDepensesInterne`) : (a) une vérification
+d'intégrité qui tournerait pendant l'attente réseau, entre le déplacement des
+transactions et le transfert, peut compter le transfert deux fois sur la
+cible jusqu'au recalcul suivant ; (b) ≥ 2 sources Variable ramenées à 0 peuvent
+déclencher le garde-fou anti-remise-à-zéro d'`appliquerEnveloppes` (sources
+restaurées, cible créditée) ; (c) `.in("id", …)` non découpé en lots et sans
+`.select()` de contrôle ; (d) mois archivé où les deux catégories
+coexistaient → deux cartes de même nom (appariement par nom ambigu en vue
+partagée). Aucun test automatisé sur ce parcours.
 
 **⚠️ Ligne `supprimerEnveloppe` ci-dessus DEVENUE HISTORIQUE (2026-09-18)** :
 décrit l'état du 2026-09-12. Deux décisions produit successives ont changé

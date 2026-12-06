@@ -1599,6 +1599,163 @@ function journaliserOperationAudit(
   });
 }
 
+// RÈGLE À NE JAMAIS CASSER — RENOMMAGE GLOBAL PAR NOM, CORPS PARTAGÉ
+// (extrait le 2026-12-06 de renommerCategoriePartout, comportement
+// inchangé) : enveloppes + snapshot_enveloppes + evenements.categorie_liee,
+// cf. RÈGLES ci-dessous. SANS contrôle de doublon : chaque appelant le fait
+// AVANT (renommerCategoriePartout : collision → refus ;
+// fusionnerCategorieSupprimee : le doublon est précisément la cible de la
+// fusion, confirmée par l'utilisateur).
+async function renommerParNomInterne(ancienNom: string, nom: string): Promise<boolean> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      console.error(
+        "Renommage de catégorie refusé : aucun utilisateur connecté.",
+      );
+      signalerErreurSync("Tu dois être connecté pour renommer une catégorie.");
+      return false;
+    }
+
+    const { error: erreurEnveloppes } = await supabase
+      .from("enveloppes")
+      .update({ nom })
+      .eq("user_id", user.id)
+      .eq("nom", ancienNom);
+    if (erreurEnveloppes) {
+      console.error(
+        "Supabase update enveloppes (renommage global) a échoué :",
+        erreurEnveloppes,
+      );
+      signalerErreurSync(
+        `Impossible de renommer la catégorie : ${erreurEnveloppes.message}`,
+      );
+      return false;
+    }
+
+    // RÈGLE : snapshot_enveloppes n'a pas de colonne user_id directe
+    // (scopée via snapshot_mois_id → snapshots_mois.user_id) — on
+    // restreint donc explicitement aux snapshotIds déjà chargés pour
+    // CET utilisateur (etat.historiquesMois, lui-même chargé scopé par
+    // user_id dans chargerHistoriquesMois), jamais un update sans borne.
+    const snapshotIds = etat.historiquesMois.map((s) => s.id);
+    if (snapshotIds.length > 0) {
+      const { error: erreurSnapshots } = await supabase
+        .from("snapshot_enveloppes")
+        .update({ nom })
+        .in("snapshot_mois_id", snapshotIds)
+        .eq("nom", ancienNom);
+      if (erreurSnapshots) {
+        console.error(
+          "Supabase update snapshot_enveloppes (renommage global) a échoué :",
+          erreurSnapshots,
+        );
+        signalerErreurSync(
+          `Impossible de renommer la catégorie dans l'historique : ${erreurSnapshots.message}`,
+        );
+        return false;
+      }
+    }
+
+    // RÈGLE À NE JAMAIS CASSER — CORRECTIF DU 2026-09-16 (bug P024) :
+    // `categorieLiee` (Planning) lie un événement à une catégorie PAR
+    // NOM, pas par id — sans cette mise à jour, un événement financier
+    // lié à `ancienNom` continuait de référencer un nom qui n'existe
+    // plus après renommage, `verifierEvenementsFinanciersInterne`
+    // (plus haut dans ce fichier) ne trouvait alors plus jamais
+    // d'enveloppe à créditer pour lui, et le forecast disparaissait
+    // silencieusement et définitivement (marqué "appliqué" sans avoir
+    // réellement crédité quoi que ce soit). Même geste que pour
+    // `enveloppes`/`snapshot_enveloppes` ci-dessus : la donnée
+    // "ancienNom" doit être remplacée PARTOUT, pas seulement côté
+    // catégorie. Pas de filtre `.eq("user_id", ...)` ici — RÈGLE de
+    // CLAUDE.md : `evenements` est la seule table à écriture cross-
+    // compte RLS volontaire (événements "commun"), un tel filtre
+    // exclurait silencieusement ces lignes sans erreur.
+    const { error: erreurEvenements } = await supabase
+      .from("evenements")
+      .update({ categorie_liee: nom })
+      .eq("categorie_liee", ancienNom);
+    if (erreurEvenements) {
+      console.error(
+        "Supabase update evenements.categorie_liee (renommage global) a échoué :",
+        erreurEvenements,
+      );
+      signalerErreurSync(
+        `Impossible de mettre à jour les événements liés à cette catégorie : ${erreurEvenements.message}`,
+      );
+      return false;
+    }
+
+    setEtat({
+      enveloppes: etat.enveloppes.map((e) =>
+        e.nom === ancienNom ? { ...e, nom } : e,
+      ),
+      historiquesMois: etat.historiquesMois.map((s) => ({
+        ...s,
+        enveloppes: s.enveloppes.map((e) =>
+          e.nom === ancienNom ? { ...e, nom } : e,
+        ),
+      })),
+      evenements: etat.evenements.map((e) =>
+        e.categorieLiee === ancienNom ? { ...e, categorieLiee: nom } : e,
+      ),
+    });
+    return true;
+  } catch (e) {
+    console.error("Renommage global de catégorie a échoué :", e);
+    signalerErreurSync(
+      "Impossible de renommer la catégorie : problème de connexion.",
+    );
+    return false;
+  }
+}
+
+// Analyse d'une fusion de catégorie supprimée — cf. RÈGLE sur
+// fusionnerCategorieSupprimee (objet du store). Lecture seule.
+type AnalyseFusionCategorie = {
+  cibleId: string;
+  cibleNom: string;
+  sourceIds: string[];
+  nbTransactions: number;
+};
+function analyserFusionCategorieInterne(
+  ancienNom: string,
+  nouveauNom: string,
+): AnalyseFusionCategorie | null {
+  const nom = texteSecurise(nouveauNom);
+  if (!nom || nom === ancienNom) return null;
+  const sources = etat.enveloppes.filter((e) => e.nom === ancienNom);
+  if (sources.some((e) => !e.supprimeeLe)) return null;
+  const nomNormalise = nom.trim().toLowerCase();
+  const maintenant = new Date();
+  const cibles = etat.enveloppes.filter(
+    (e) =>
+      e.nom !== ancienNom &&
+      e.nom.trim().toLowerCase() === nomNormalise &&
+      nomReserveParInterne(e, maintenant.getFullYear(), maintenant.getMonth()),
+  );
+  if (cibles.length !== 1) return null;
+  const cible = cibles[0];
+  if (sources.some((e) => e.type !== cible.type)) return null;
+  // Catégorie connue seulement des archives (sources vides) : même contrôle
+  // de type sur ses lignes archivées (jamais une Entrée sous le nom d'une
+  // Variable, ni l'inverse).
+  const lignesArchivees = etat.historiquesMois.flatMap((h) =>
+    h.enveloppes.filter((e) => e.nom === ancienNom),
+  );
+  if (lignesArchivees.some((e) => e.type !== cible.type)) return null;
+  const sourceIds = sources.map((e) => e.id);
+  // Seules les transactions des mois NON archivés sont déplacées (cf. RÈGLE
+  // sur fusionnerCategorieSupprimee).
+  const nbTransactions = etat.transactions.filter(
+    (t) => sourceIds.includes(t.enveloppeId) && !snapshotArchiveDeDate(t.date),
+  ).length;
+  return { cibleId: cible.id, cibleNom: cible.nom, sourceIds, nbTransactions };
+}
+
 // RÈGLE À NE JAMAIS CASSER — DÉPENSE D'UN MOIS ARCHIVÉ (P087, demande du
 // 2026-11-10) : ajouter/modifier/supprimer une transaction datée d'un mois
 // déjà archivé ne touche JAMAIS `depense` vivant (qui ne représente que le
@@ -4155,108 +4312,185 @@ export function useObjectifs() {
         signalerErreurSync("Ce nom de catégorie existe déjà.");
         return false;
       }
+      return renommerParNomInterne(ancienNom, nom);
+    },
+
+    // RÈGLE À NE JAMAIS CASSER — FUSION D'UNE CATÉGORIE SUPPRIMÉE (demande
+    // explicite de Maëlys du 2026-12-06, décisions : la source reste en
+    // suppression douce, jamais de DELETE ; les lignes archivées prennent le
+    // nom commun ; vue des mois archivés uniquement). Renommer une
+    // catégorie SUPPRIMÉE vers un nom déjà détenu par une catégorie vivante
+    // propose de fusionner les deux au lieu de bloquer.
+    // analyserFusionCategorie : la fusion n'est possible que si
+    //   - TOUTES les enveloppes nommées `ancienNom` sont supprimées
+    //     (supprimeeLe ; aucune enveloppe = catégorie disparue de longue
+    //     date, connue seulement des archives → possible aussi) ;
+    //   - le nom visé est détenu par EXACTEMENT UNE autre catégorie
+    //     (nomReserveParInterne), sinon cible ambiguë → refus ;
+    //   - même type que les sources (jamais des dépenses rattachées à une
+    //     Entrée, cf. P082).
+    // Lecture seule : aucune écriture.
+    analyserFusionCategorie: (ancienNom: string, nouveauNom: string) =>
+      analyserFusionCategorieInterne(ancienNom, nouveauNom),
+
+    // Fusion confirmée par l'utilisateur (confirmation AVANT l'appel, à la
+    // charge de l'appelant — app/VueMoisArchive.tsx). Garde-fous CLAUDE.md :
+    //   1. UPDATE transactions filtré `.in("enveloppe_id", sources)` ET
+    //      `.eq("user_id")` — jamais RLS seule, jamais sans WHERE ;
+    //   2. confirmation : appelant ;
+    //   3. journal audit_operations (best-effort, après succès).
+    // Ordre : 0) la cible est relue en base (à moi, non supprimée) — un id
+    // étranger rattacherait mes transactions à la catégorie d'un autre
+    // compte, dont la suppression en dur les effacerait (ON DELETE
+    // CASCADE) ; 1) SEULES les transactions des mois NON archivés sont
+    // déplacées vers la cible (revue du 2026-12-06) : une transaction d'un
+    // mois archivé reste sur la source, car transactions et lignes archivées
+    // sont appariées PAR ID (affichage, P087 ajusterSnapshotArchiveInterne,
+    // verifierDepenseArchivable) — la déplacer viderait la ligne archivée de
+    // la source et ferait ajuster la MAUVAISE ligne à une suppression
+    // ultérieure ; la ligne archivée de la source prend de toute façon le
+    // nom commun, l'affichage par nom est identique ; 2) `depense` vivant :
+    // la cible reçoit EXACTEMENT ce que les sources perdent (jamais plus) —
+    // leurs transactions du mois ET les événements Planning appliqués ce
+    // mois sous l'ancien nom (P091 : après renommage, ils comptent pour la
+    // titulaire du nom, la cible — sans ce transfert, double comptage
+    // jusqu'au prochain recalcul) ; action explicite de l'utilisateur, règle
+    // n°3 sur `depense` ; 3) journal audit dès que les transactions ont
+    // bougé ; 4) renommage global vers le nom EXACT de la cible (cibleNom,
+    // jamais la saisie : « courses » ≠ « Courses » pour estTitulaireDuNom,
+    // cf. P024) — lignes archivées et événements Planning prennent le nom
+    // commun, montants archivés JAMAIS modifiés. La source n'est
+    // JAMAIS supprimée en dur (FK snapshot_enveloppes sans ON DELETE,
+    // modèle de suppression douce P052) : elle reste supprimée. Rejouable :
+    // un échec après l'étape 1 laisse des transactions déjà déplacées, une
+    // nouvelle tentative ne déplace plus rien et refait le renommage.
+    fusionnerCategorieSupprimee: async (
+      ancienNom: string,
+      nouveauNom: string,
+    ): Promise<boolean> => {
+      const analyse = analyserFusionCategorieInterne(ancienNom, nouveauNom);
+      if (!analyse) {
+        signalerErreurSync("Fusion impossible : ces catégories ne peuvent pas être fusionnées.");
+        return false;
+      }
+      const { cibleId, cibleNom, sourceIds } = analyse;
       try {
         const {
           data: { user },
         } = await supabase.auth.getUser();
-        if (!user) {
-          console.error(
-            "Renommage de catégorie refusé : aucun utilisateur connecté.",
-          );
-          signalerErreurSync("Tu dois être connecté pour renommer une catégorie.");
+        if (!user || (etat.userId && etat.userId !== user.id)) {
+          signalerErreurSync("Tu dois être connecté pour fusionner des catégories.");
           return false;
         }
-
-        const { error: erreurEnveloppes } = await supabase
+        // 0) La cible est bien à moi et vivante, relue en base.
+        const { data: cibleEnBase, error: erreurCible } = await supabase
           .from("enveloppes")
-          .update({ nom })
+          .select("id")
+          .eq("id", cibleId)
           .eq("user_id", user.id)
-          .eq("nom", ancienNom);
-        if (erreurEnveloppes) {
-          console.error(
-            "Supabase update enveloppes (renommage global) a échoué :",
-            erreurEnveloppes,
-          );
-          signalerErreurSync(
-            `Impossible de renommer la catégorie : ${erreurEnveloppes.message}`,
-          );
+          .is("supprimee_le", null)
+          .maybeSingle();
+        if (erreurCible || !cibleEnBase) {
+          console.error("Fusion refusée : catégorie cible introuvable.", erreurCible);
+          signalerErreurSync("Fusion impossible : la catégorie existante est introuvable.");
           return false;
         }
-
-        // RÈGLE : snapshot_enveloppes n'a pas de colonne user_id directe
-        // (scopée via snapshot_mois_id → snapshots_mois.user_id) — on
-        // restreint donc explicitement aux snapshotIds déjà chargés pour
-        // CET utilisateur (etat.historiquesMois, lui-même chargé scopé par
-        // user_id dans chargerHistoriquesMois), jamais un update sans borne.
-        const snapshotIds = etat.historiquesMois.map((s) => s.id);
-        if (snapshotIds.length > 0) {
-          const { error: erreurSnapshots } = await supabase
-            .from("snapshot_enveloppes")
-            .update({ nom })
-            .in("snapshot_mois_id", snapshotIds)
-            .eq("nom", ancienNom);
-          if (erreurSnapshots) {
-            console.error(
-              "Supabase update snapshot_enveloppes (renommage global) a échoué :",
-              erreurSnapshots,
-            );
-            signalerErreurSync(
-              `Impossible de renommer la catégorie dans l'historique : ${erreurSnapshots.message}`,
-            );
+        // 1) Transactions des mois non archivés uniquement.
+        const aDeplacer = etat.transactions.filter(
+          (t) => sourceIds.includes(t.enveloppeId) && !snapshotArchiveDeDate(t.date),
+        );
+        const idsADeplacer = aDeplacer.map((t) => t.id);
+        if (idsADeplacer.length > 0) {
+          const { error } = await supabase
+            .from("transactions")
+            .update({ enveloppe_id: cibleId })
+            .in("id", idsADeplacer)
+            .in("enveloppe_id", sourceIds)
+            .eq("user_id", user.id);
+          if (error) {
+            console.error("Supabase update transactions (fusion) a échoué :", error);
+            signalerErreurSync(`Impossible de fusionner les catégories : ${error.message}`);
             return false;
           }
-        }
-
-        // RÈGLE À NE JAMAIS CASSER — CORRECTIF DU 2026-09-16 (bug P024) :
-        // `categorieLiee` (Planning) lie un événement à une catégorie PAR
-        // NOM, pas par id — sans cette mise à jour, un événement financier
-        // lié à `ancienNom` continuait de référencer un nom qui n'existe
-        // plus après renommage, `verifierEvenementsFinanciersInterne`
-        // (plus haut dans ce fichier) ne trouvait alors plus jamais
-        // d'enveloppe à créditer pour lui, et le forecast disparaissait
-        // silencieusement et définitivement (marqué "appliqué" sans avoir
-        // réellement crédité quoi que ce soit). Même geste que pour
-        // `enveloppes`/`snapshot_enveloppes` ci-dessus : la donnée
-        // "ancienNom" doit être remplacée PARTOUT, pas seulement côté
-        // catégorie. Pas de filtre `.eq("user_id", ...)` ici — RÈGLE de
-        // CLAUDE.md : `evenements` est la seule table à écriture cross-
-        // compte RLS volontaire (événements "commun"), un tel filtre
-        // exclurait silencieusement ces lignes sans erreur.
-        const { error: erreurEvenements } = await supabase
-          .from("evenements")
-          .update({ categorie_liee: nom })
-          .eq("categorie_liee", ancienNom);
-        if (erreurEvenements) {
-          console.error(
-            "Supabase update evenements.categorie_liee (renommage global) a échoué :",
-            erreurEvenements,
-          );
-          signalerErreurSync(
-            `Impossible de mettre à jour les événements liés à cette catégorie : ${erreurEvenements.message}`,
-          );
-          return false;
-        }
-
-        setEtat({
-          enveloppes: etat.enveloppes.map((e) =>
-            e.nom === ancienNom ? { ...e, nom } : e,
-          ),
-          historiquesMois: etat.historiquesMois.map((s) => ({
-            ...s,
-            enveloppes: s.enveloppes.map((e) =>
-              e.nom === ancienNom ? { ...e, nom } : e,
+          const idsDeplaces = new Set(idsADeplacer);
+          setEtat({
+            transactions: etat.transactions.map((t) =>
+              idsDeplaces.has(t.id) ? { ...t, enveloppeId: cibleId } : t,
             ),
-          })),
-          evenements: etat.evenements.map((e) =>
-            e.categorieLiee === ancienNom ? { ...e, categorieLiee: nom } : e,
-          ),
+          });
+          synchroniserWidgetAjoutRapide(etat.transactions);
+          synchroniserWidgetPlanning(etat.evenements, etat.transactions);
+        }
+        // 2) `depense` du mois en cours : transactions déplacées + événements
+        // appliqués ce mois sous l'ancien nom ; la cible reçoit exactement
+        // ce que les sources perdent.
+        const maintenant = new Date();
+        const prefixeMois = `${maintenant.getFullYear()}-${String(maintenant.getMonth() + 1).padStart(2, "0")}`;
+        let resteEvenements = etat.evenements
+          .filter(
+            (ev) =>
+              ev.estFinancier &&
+              ev.montantApplique &&
+              !ev.estDemo &&
+              !!ev.montant &&
+              ev.categorieLiee === ancienNom &&
+              ev.date.startsWith(prefixeMois),
+          )
+          .reduce((acc, ev) => acc + (ev.montant ?? 0), 0);
+        let transfere = 0;
+        const retraitParSource = new Map<string, number>();
+        etat.enveloppes.forEach((e) => {
+          if (!sourceIds.includes(e.id)) return;
+          // Seules les transactions du mois en cours entrent dans
+          // `depense` (les mois futurs/non archivés bougent mais n'y
+          // comptent pas).
+          const sesTransactions = aDeplacer
+            .filter((t) => t.enveloppeId === e.id && t.date.startsWith(prefixeMois))
+            .reduce((acc, t) => acc + t.montant, 0);
+          const retraitVoulu = sesTransactions + resteEvenements;
+          const retrait = Math.min(e.depense, retraitVoulu);
+          if (retrait <= 0) return;
+          // Part "événements" consommée sur cette source (après ses
+          // transactions), le reste éventuel sur la source suivante.
+          resteEvenements = Math.max(0, resteEvenements - Math.max(0, retrait - sesTransactions));
+          transfere += retrait;
+          retraitParSource.set(e.id, retrait);
         });
-        return true;
+        // 3) Journal dès que les données ont bougé (best-effort).
+        journaliserOperationAudit("fusion_categorie_supprimee", {
+          ancienNom,
+          cibleId,
+          cibleNom,
+          sourceIds,
+          transactionIds: idsADeplacer,
+          depenseTransferee: transfere,
+        });
+        // 4) Renommage vers le nom EXACT de la cible, ATTENDU avant
+        // d'écrire `depense` : appliquerEnveloppes réécrit la ligne
+        // entière (dont `nom`) sans attendre — lancé avant, il pouvait
+        // arriver après le renommage et remettre `ancienNom` en base
+        // (course trouvée par security-auditor le 2026-12-06).
+        const renommageOk = await renommerParNomInterne(ancienNom, cibleNom);
+        // 5) Transfert de `depense`, UNIQUEMENT si le renommage a réussi :
+        // appliquerEnveloppes réécrit aussi `nom` — après un renommage
+        // partiel (base renommée, état local non), il remettrait
+        // `ancienNom` en base. En cas d'échec, la cible est relevée par
+        // verifierIntegriteDepensesInterne (P091) et une nouvelle
+        // tentative ne transfère rien deux fois.
+        if (renommageOk && transfere > 0) {
+          appliquerEnveloppes(
+            etat.enveloppes.map((e) => {
+              const retrait = retraitParSource.get(e.id);
+              if (retrait) return { ...e, depense: Math.round((e.depense - retrait) * 100) / 100 };
+              if (e.id === cibleId) return { ...e, depense: Math.round((e.depense + transfere) * 100) / 100 };
+              return e;
+            }),
+          );
+        }
+        return renommageOk;
       } catch (e) {
-        console.error("Renommage global de catégorie a échoué :", e);
-        signalerErreurSync(
-          "Impossible de renommer la catégorie : problème de connexion.",
-        );
+        console.error("Fusion de catégories a échoué :", e);
+        signalerErreurSync("Impossible de fusionner les catégories : problème de connexion.");
         return false;
       }
     },

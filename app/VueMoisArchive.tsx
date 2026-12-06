@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { ReactNode, useState } from "react";
-import { Alert, Modal, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Alert, Modal, Platform, StyleSheet, TouchableOpacity, View } from "react-native";
 import { BarreProgression } from "./BarreProgression";
 import { BoutonPrincipal } from "./BoutonPrincipal";
 import { PALETTE_COULEURS } from "./ColorPicker";
@@ -48,6 +48,34 @@ export type LigneDepenseArchive = {
   montant: number;
   date: string;
 };
+
+// Confirmation explicite (CLAUDE.md) : Alert.alert en natif ; sur le web,
+// Alert.alert de react-native-web n'affiche rien → window.confirm.
+function confirmerFusion(titre: string, message: string): Promise<boolean> {
+  if (Platform.OS === "web") {
+    return Promise.resolve(
+      typeof window !== "undefined" && window.confirm(`${titre}\n\n${message}`),
+    );
+  }
+  return new Promise((resoudre) => {
+    Alert.alert(
+      titre,
+      message,
+      [
+        { text: "Annuler", style: "cancel", onPress: () => resoudre(false) },
+        { text: "Fusionner", style: "destructive", onPress: () => resoudre(true) },
+      ],
+      { cancelable: true, onDismiss: () => resoudre(false) },
+    );
+  });
+}
+function afficherErreur(titre: string, message: string) {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined") window.alert(`${titre}\n\n${message}`);
+    return;
+  }
+  Alert.alert(titre, message);
+}
 
 export function VueMoisArchive({
   mois,
@@ -100,6 +128,36 @@ export function VueMoisArchive({
     if (!renommageAncienNom || renommageEnCours) return;
     const nouveauNom = nouveauNomTemp.trim();
     if (!nouveauNom || nouveauNom === renommageAncienNom) {
+      setRenommageAncienNom(null);
+      return;
+    }
+    // RÈGLE À NE JAMAIS CASSER — FUSION D'UNE CATÉGORIE SUPPRIMÉE
+    // (2026-12-06, cf. app/store.ts::fusionnerCategorieSupprimee) : si la
+    // catégorie renommée est supprimée et que le nom est déjà pris par UNE
+    // catégorie vivante, proposer de fusionner au lieu de bloquer.
+    // Confirmation explicite AVANT toute écriture (opération irréversible) ;
+    // annuler = rien n'est écrit, la modale reste ouverte.
+    const fusion = objStore.analyserFusionCategorie(renommageAncienNom, nouveauNom);
+    if (fusion) {
+      const details =
+        fusion.nbTransactions > 0
+          ? `${fusion.nbTransactions > 1 ? `Les ${fusion.nbTransactions} dépenses` : "La dépense"} non archivée${fusion.nbTransactions > 1 ? "s" : ""} de « ${renommageAncienNom} » ${fusion.nbTransactions > 1 ? "seront rattachées" : "sera rattachée"} à « ${fusion.cibleNom} », et « ${renommageAncienNom} » prendra ce nom dans tes mois archivés (montants inchangés).`
+          : `« ${renommageAncienNom} » prendra le nom « ${fusion.cibleNom} » dans tes mois archivés (montants inchangés).`;
+      const confirme = await confirmerFusion(
+        "Cette catégorie existe déjà",
+        `Veux-tu fusionner les deux ? ${details} Cette fusion est définitive.`,
+      );
+      if (!confirme) return;
+      setRenommageEnCours(true);
+      const fusionOk = await objStore.fusionnerCategorieSupprimee(
+        renommageAncienNom,
+        nouveauNom,
+      );
+      setRenommageEnCours(false);
+      if (!fusionOk) {
+        afficherErreur("Fusion impossible", "Une erreur est survenue, réessaie plus tard.");
+        return;
+      }
       setRenommageAncienNom(null);
       return;
     }
