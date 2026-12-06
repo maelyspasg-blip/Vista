@@ -32,7 +32,18 @@ import { useTheme } from "./ThemeContext";
 // UNIQUEMENT (2026-11-30, demande explicite, style "model view") : PAGE
 // PLEIN ÉCRAN (vue en position fixe, inset 0, portail document.body —
 // jamais une Modal), ouverte par la roue crantée (app/BoutonReglagesBureau
-// .tsx, null hors bureau web / vue partagée). Thème : celui de l'app
+// .tsx, null hors bureau web / vue partagée). Glisser-relier à la souris
+// (mousedown/mousemove/mouseup) ET au toucher depuis le 2026-12-06 (écran
+// tactile / tablette dans un navigateur bureau web, > 768px — la page
+// demande ≈ 940px : entre 769 et 940px, ex. iPad en portrait, elle déborde
+// horizontalement, défaut connu non traité), avec les events touch
+// natifs : touchstart sur le bloc, touchmove non passif / touchend /
+// touchcancel sur window, un seul doigt suivi (identifier). PAS de web
+// mobile tant que la mise en page n'est pas adaptée : 3 colonnes fixes de
+// 260px + marges ≈ 940px, inutilisable sur un téléphone (revue du
+// 2026-12-06). JAMAIS dans l'application native : la page dépend du DOM
+// (PortailWeb renvoie null en natif, window.addEventListener et document y
+// sont absents — un appui planterait). Thème : celui de l'app
 // (useTheme, ThemeContext), clair #F0F4F8 / sombre #0F1923.
 //
 // Modèle : la base ne stocke que des PAIRES (ma catégorie, catégorie du
@@ -88,7 +99,8 @@ type Paire = {
 };
 type Foyer = { groupe: string; nom: string; paires: Paire[] };
 type Ancre = { gauche: number; droite: number; milieuY: number };
-type Glisse = { depuis: string; x: number; y: number };
+// idContact : doigt qui a commencé un glissement tactile (absent à la souris).
+type Glisse = { depuis: string; x: number; y: number; idContact?: number };
 type ElementDom = { getBoundingClientRect: () => DOMRect };
 
 const THEMES = {
@@ -458,24 +470,71 @@ export function ModaleCartographieCategories({ visible, onClose, onEnAttenteChan
   // Glisser-relier : écouteurs fenêtre actifs seulement pendant un glissement.
   useEffect(() => {
     if (!glisse || typeof window === "undefined") return;
+    // Glissement commencé au doigt : la souris ne le déplace ni ne le
+    // termine (portable tactile avec souris) — isolation dans les 2 sens.
     const auMouvement = (e: MouseEvent) => {
+      if (glisse.idContact !== undefined) return;
       const rc = (refConteneur.current as unknown as ElementDom | null)?.getBoundingClientRect();
       if (rc) setGlisse((g) => (g ? { ...g, x: e.clientX - rc.left, y: e.clientY - rc.top } : g));
       const sous = cleSous(e.clientX, e.clientY);
       setCible(cibleValide(glisse.depuis, sous) ? sous : null);
     };
     const auRelachement = (e: MouseEvent) => {
+      if (glisse.idContact !== undefined) return;
       const depuis = glisse.depuis;
       setGlisse(null);
       setCible(null);
       const vers = cleSous(e.clientX, e.clientY);
       if (vers && cibleValide(depuis, vers)) relier(depuis, vers);
     };
+    // Tactile (écran tactile / tablette, web bureau, 2026-12-06) : même logique que la souris, events
+    // touch natifs. touchmove NON passif : preventDefault bloque le
+    // défilement de la page pendant le glissement. touchend : preventDefault
+    // supprime les mousedown/mouseup émulés par le navigateur après un
+    // toucher (sinon un glissement souris fantôme pourrait redémarrer).
+    // touchcancel (geste interrompu par le système) : abandon sans liaison.
+    // Le contact suivi : celui qui a commencé le glissement (multi-touch :
+    // un autre doigt ne déplace ni ne termine jamais la liaison).
+    const contactSuivi = (liste: TouchList) =>
+      Array.from(liste).find((t) => t.identifier === glisse.idContact);
+    const auMouvementTactile = (e: TouchEvent) => {
+      if (glisse.idContact === undefined) return;
+      const touch = contactSuivi(e.touches);
+      if (!touch) return;
+      e.preventDefault();
+      const rc = (refConteneur.current as unknown as ElementDom | null)?.getBoundingClientRect();
+      if (rc) setGlisse((g) => (g ? { ...g, x: touch.clientX - rc.left, y: touch.clientY - rc.top } : g));
+      const sous = cleSous(touch.clientX, touch.clientY);
+      setCible(cibleValide(glisse.depuis, sous) ? sous : null);
+    };
+    const auRelachementTactile = (e: TouchEvent) => {
+      if (glisse.idContact === undefined) return;
+      const touch = contactSuivi(e.changedTouches);
+      // Un AUTRE doigt levé : le glissement continue.
+      if (!touch) return;
+      const depuis = glisse.depuis;
+      setGlisse(null);
+      setCible(null);
+      if (e.cancelable) e.preventDefault();
+      const vers = cleSous(touch.clientX, touch.clientY);
+      if (vers && cibleValide(depuis, vers)) relier(depuis, vers);
+    };
+    const auAbandonTactile = (e: TouchEvent) => {
+      if (glisse.idContact === undefined || !contactSuivi(e.changedTouches)) return;
+      setGlisse(null);
+      setCible(null);
+    };
     window.addEventListener("mousemove", auMouvement);
     window.addEventListener("mouseup", auRelachement);
+    window.addEventListener("touchmove", auMouvementTactile, { passive: false });
+    window.addEventListener("touchend", auRelachementTactile);
+    window.addEventListener("touchcancel", auAbandonTactile);
     return () => {
       window.removeEventListener("mousemove", auMouvement);
       window.removeEventListener("mouseup", auRelachement);
+      window.removeEventListener("touchmove", auMouvementTactile);
+      window.removeEventListener("touchend", auRelachementTactile);
+      window.removeEventListener("touchcancel", auAbandonTactile);
     };
   });
 
@@ -485,6 +544,41 @@ export function ModaleCartographieCategories({ visible, onClose, onEnAttenteChan
       const rc = (refConteneur.current as unknown as ElementDom | null)?.getBoundingClientRect();
       if (!rc) return;
       setGlisse({ depuis: cle, x: e.nativeEvent.clientX - rc.left, y: e.nativeEvent.clientY - rc.top });
+    };
+  // Début de glissement tactile. Pas de preventDefault ici : React enregistre
+  // touchstart en passif (il serait ignoré, avec un avertissement) — le
+  // défilement est bloqué par le touchmove non passif ci-dessus. Le point de
+  // contact est lu sur nativeEvent (react-native-web) ou sur l'événement
+  // lui-même ; clientX absent → pageX moins le défilement de la fenêtre.
+  type PointContact = {
+    identifier: number;
+    clientX?: number;
+    clientY?: number;
+    pageX: number;
+    pageY: number;
+  };
+  const commencerGlisseTactile =
+    (cle: string) =>
+    (e: {
+      nativeEvent?: { touches?: ArrayLike<PointContact>; changedTouches?: ArrayLike<PointContact> };
+      touches?: ArrayLike<PointContact>;
+      changedTouches?: ArrayLike<PointContact>;
+    }) => {
+      // Glissement déjà en cours (un 2e doigt sur un autre bloc) : ignoré.
+      if (glisse) return;
+      // Le doigt qui VIENT de toucher le bloc (changedTouches), pas le
+      // premier doigt posé ailleurs sur l'écran.
+      const touch =
+        e.nativeEvent?.changedTouches?.[0] ??
+        e.changedTouches?.[0] ??
+        e.nativeEvent?.touches?.[0] ??
+        e.touches?.[0];
+      if (!touch) return;
+      const rc = (refConteneur.current as unknown as ElementDom | null)?.getBoundingClientRect();
+      if (!rc) return;
+      const x = touch.clientX ?? touch.pageX - window.scrollX;
+      const y = touch.clientY ?? touch.pageY - window.scrollY;
+      setGlisse({ depuis: cle, x: x - rc.left, y: y - rc.top, idContact: touch.identifier });
     };
 
   const enregistrer = async () => {
@@ -561,7 +655,11 @@ export function ModaleCartographieCategories({ visible, onClose, onEnAttenteChan
           glisse?.depuis === cle && { borderColor: TEAL },
           estCible && styles.cible,
         ]}
-        {...({ dataSet: { bloc: cle }, onMouseDown: commencerGlisse(cle) } as object)}
+        {...({
+          dataSet: { bloc: cle },
+          onMouseDown: commencerGlisse(cle),
+          onTouchStart: commencerGlisseTactile(cle),
+        } as object)}
       >
         <View style={[styles.point, { backgroundColor: couleur }]} />
         <IconeLucide nom={iconePour(cat.id, cat.nom)} taille={16} couleur={T.texte} />
@@ -658,7 +756,7 @@ export function ModaleCartographieCategories({ visible, onClose, onEnAttenteChan
           </View>
         )}
         {/* <input type="text"> HTML NATIF (page web uniquement : rendue
-            dans PortailWeb, jamais sur mobile). Modifiable dès que le foyer
+            dans PortailWeb, jamais dans l'app native). Modifiable dès que le foyer
             contient une liaison NON enregistrée ; le nom s'applique à ces
             liaisons à l'enregistrement. Foyer entièrement enregistré ou
             automatique : lecture seule (aucune policy UPDATE en V1). */}
@@ -1004,7 +1102,16 @@ const STYLE_PLEIN_ECRAN = {
   zIndex: 9000,
 } as unknown as ViewStyle;
 const STYLE_FIXE_BAS_DROITE = { position: "fixed", right: 32, bottom: 32 } as unknown as ViewStyle;
-const STYLE_GLISSABLE = { cursor: "grab", userSelect: "none" } as unknown as ViewStyle;
+// touchAction "none" : le navigateur ne fait pas défiler la page quand un
+// glissement tactile commence sur un bloc (dès le premier contact, sans
+// attendre l'écouteur touchmove) ; WebkitTouchCallout : pas de menu
+// contextuel iOS à l'appui long.
+const STYLE_GLISSABLE = {
+  cursor: "grab",
+  userSelect: "none",
+  touchAction: "none",
+  WebkitTouchCallout: "none",
+} as unknown as ViewStyle;
 const STYLE_CLIQUABLE = { cursor: "pointer" } as unknown as ViewStyle;
 const STYLE_INTERDIT = { cursor: "not-allowed" } as unknown as ViewStyle;
 
