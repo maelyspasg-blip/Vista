@@ -247,6 +247,35 @@ const CHART_H_CATEGORIE_BUREAU = 240;
 const CHART_H = EST_BUREAU_WEB_AU_CHARGEMENT ? 220 : 160;
 const PADDING_X = 16;
 const PADDING_LEFT = 34;
+// Marge gauche d'un graphique : jamais moins que PADDING_LEFT, sinon
+// assez pour la plus longue graduation de l'axe Y (~6px par caractère à
+// 9px + 6px d'écart à l'axe + 4px d'air) — même règle que
+// GraphiqueBarresEmpilees (correctif du 2026-11-29).
+function margeGaucheAxeY(ticks: number[]): number {
+  const plusLong = Math.max(...ticks.map((t) => formaterEuros(t).length));
+  return Math.max(PADDING_LEFT, plusLong * 6 + 10);
+}
+// Mois sous l'axe X : abrégés dès 2 mois affichés ("Décembre" centré sur
+// le dernier point dépassait la marge droite et était coupé en "Décemb").
+// Un seul mois : nom complet (toute la largeur est libre). Libellé inconnu
+// (pas un nom de mois) : inchangé.
+const MOIS_ABREGES: Record<string, string> = {
+  Janvier: "Janv.",
+  Février: "Févr.",
+  Mars: "Mars",
+  Avril: "Avr.",
+  Mai: "Mai",
+  Juin: "Juin",
+  Juillet: "Juill.", // même abréviation que app/calendarLocale.ts
+  Août: "Août",
+  Septembre: "Sept.",
+  Octobre: "Oct.",
+  Novembre: "Nov.",
+  Décembre: "Déc.",
+};
+function libelleMoisAxe(libelle: string, nbMois: number): string {
+  return nbMois >= 2 ? (MOIS_ABREGES[libelle] ?? libelle) : libelle;
+}
 // Marge en haut du graphique pour laisser la place à la valeur affichée en
 // permanence au-dessus du dernier point de chaque courbe (jamais coupée,
 // même quand ce point touche le maximum de l'échelle).
@@ -310,6 +339,10 @@ function indicesLabelsAffiches(n: number): number[] {
 
   const indices = new Set<number>();
   for (let i = 0; i < n; i += pas) indices.add(i);
+  // Le dernier point est toujours affiché ; avec un pas > 1, son voisin
+  // immédiat (ex. Nov. + Déc. à 12 mois) se chevaucherait — retiré
+  // (2026-12-13, petit écran), sauf si c'est le premier point.
+  if (pas > 1 && n - 2 > 0) indices.delete(n - 2);
   indices.add(n - 1);
   return [...indices].sort((a, b) => a - b);
 }
@@ -474,16 +507,19 @@ function GraphiqueLignes({
   const maxBrut = Math.max(...toutes, 1);
   const ticks = calculerTicksY(maxBrut);
   const max = ticks[ticks.length - 1];
+  // Petit écran (2026-12-13) : marge gauche calée sur la plus longue
+  // graduation ("2 000 €" coupée en "000 €" avec les 34px fixes).
+  const margeGauche = margeGaucheAxeY(ticks);
   const n = labels.length;
-  const largeurUtile = chartW - PADDING_LEFT - PADDING_X;
+  const largeurUtile = chartW - margeGauche - PADDING_X;
   const espacement = n > 1 ? largeurUtile / (n - 1) : largeurUtile;
 
   const pointsReels = donneesReelles.map((v, i) => ({
-    x: PADDING_LEFT + i * espacement,
+    x: margeGauche + i * espacement,
     y: PADDING_HAUT + chartH - (v / max) * (chartH - 10) + 5,
   }));
   const pointsPrevus = donneesPrevisionnelles.map((v, i) => ({
-    x: PADDING_LEFT + i * espacement,
+    x: margeGauche + i * espacement,
     y: PADDING_HAUT + chartH - (v / max) * (chartH - 10) + 5,
   }));
 
@@ -494,7 +530,8 @@ function GraphiqueLignes({
     .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`)
     .join(" ");
 
-  const dernier = n - 1;
+  // Un seul point : étiquette à droite du point (jamais par-dessus l'axe).
+  const dernier = n > 1 ? n - 1 : -1;
   const indicesAffiches = indicesLabelsAffiches(n);
   const labelsParPoint = indicesAffiches.map((i) => ({
     i,
@@ -511,13 +548,13 @@ function GraphiqueLignes({
   }));
 
   const survolActif = !!libellesSurvol && libellesSurvol.length === n && n > 0;
-  const xMin = PADDING_LEFT;
+  const xMin = margeGauche;
   const xMax = chartW - PADDING_X;
   const indexSurvol =
     survol && survolActif
       ? Math.max(
           0,
-          Math.min(n - 1, Math.round((survol.xLocal - PADDING_LEFT) / (espacement || 1))),
+          Math.min(n - 1, Math.round((survol.xLocal - margeGauche) / (espacement || 1))),
         )
       : null;
   const lignesInfobulle =
@@ -568,7 +605,7 @@ function GraphiqueLignes({
         return (
           <Fragment key={t}>
             <Line
-              x1={PADDING_LEFT}
+              x1={margeGauche}
               y1={y}
               x2={chartW - PADDING_X}
               y2={y}
@@ -577,7 +614,7 @@ function GraphiqueLignes({
             />
             <SvgText
               fontFamily={POLICE_GRAPHIQUE}
-              x={PADDING_LEFT - 6}
+              x={margeGauche - 6}
               y={y + 3}
               fontSize={9}
               fill={C.texteMuted}
@@ -626,18 +663,20 @@ function GraphiqueLignes({
           </SvgText>
         )),
       )}
-      {labels.map((lbl, i) => (
+      {/* Axe X éclairci avec les mêmes paliers que les valeurs (petit
+          écran : 12 mois ≈ 22px par mois, chevauchement sinon). */}
+      {labels.map((lbl, i) => !indicesAffiches.includes(i) ? null : (
         <SvgText
           fontFamily={POLICE_GRAPHIQUE}
           key={`l${i}`}
-          x={PADDING_LEFT + i * espacement}
+          x={margeGauche + i * espacement}
           y={PADDING_HAUT + chartH + 18}
           fontSize={10}
           fill={C.texteMuted}
           textAnchor="middle"
           fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
         >
-          {lbl}
+          {libelleMoisAxe(lbl, n)}
         </SvgText>
       ))}
     </Svg>
@@ -701,20 +740,24 @@ function GraphiqueEvolutionMulti({
   const maxBrut = Math.max(...toutes, 1);
   const ticks = calculerTicksY(maxBrut);
   const max = ticks[ticks.length - 1];
+  // Petit écran (2026-12-13) : marge gauche calée sur la plus longue
+  // graduation ("2 000 €" coupée en "000 €" avec les 34px fixes).
+  const margeGauche = margeGaucheAxeY(ticks);
   const n = labels.length;
-  const largeurUtile = chartW - PADDING_LEFT - PADDING_X;
+  const largeurUtile = chartW - margeGauche - PADDING_X;
   const espacement = n > 1 ? largeurUtile / (n - 1) : largeurUtile;
   const FONT_SIZE_LABEL = 9;
 
   const pointsParSerie = series.map((s) => ({
     ...s,
     points: s.donnees.map((v, i) => ({
-      x: PADDING_LEFT + i * espacement,
+      x: margeGauche + i * espacement,
       y: PADDING_HAUT + chartH - (v / max) * (chartH - 10) + 5,
     })),
   }));
 
-  const dernier = n - 1;
+  // Un seul point : étiquette à droite du point (jamais par-dessus l'axe).
+  const dernier = n > 1 ? n - 1 : -1;
   const indicesAffiches = indicesLabelsAffiches(n);
   // Écart minimum entre étiquettes empilées verticalement quand plusieurs
   // courbes ont des valeurs proches au même mois. Toutes les étiquettes
@@ -756,7 +799,7 @@ function GraphiqueEvolutionMulti({
             return (
               <Fragment key={t}>
                 <Line
-                  x1={PADDING_LEFT}
+                  x1={margeGauche}
                   y1={y}
                   x2={chartW - PADDING_X}
                   y2={y}
@@ -765,7 +808,7 @@ function GraphiqueEvolutionMulti({
                 />
                 <SvgText
                   fontFamily={POLICE_GRAPHIQUE}
-                  x={PADDING_LEFT - 6}
+                  x={margeGauche - 6}
                   y={y + 3}
                   fontSize={9}
                   fill={C.texteMuted}
@@ -779,9 +822,9 @@ function GraphiqueEvolutionMulti({
           })}
           {selection !== null && (
             <Line
-              x1={PADDING_LEFT + selection * espacement}
+              x1={margeGauche + selection * espacement}
               y1={PADDING_HAUT + 5}
-              x2={PADDING_LEFT + selection * espacement}
+              x2={margeGauche + selection * espacement}
               y2={PADDING_HAUT + chartH + 5}
               stroke={C.separateur}
               strokeWidth={1}
@@ -856,18 +899,20 @@ function GraphiqueEvolutionMulti({
               );
             }),
           )}
-          {labels.map((lbl, i) => (
+          {/* Axe X éclairci avec les mêmes paliers que les valeurs (cf.
+              GraphiqueLignes) ; le mois sélectionné reste toujours lisible. */}
+          {labels.map((lbl, i) => !indicesAffiches.includes(i) && selection !== i ? null : (
             <SvgText
               fontFamily={POLICE_GRAPHIQUE}
               key={`l${i}`}
-              x={PADDING_LEFT + i * espacement}
+              x={margeGauche + i * espacement}
               y={PADDING_HAUT + chartH + 18}
               fontSize={10}
               fontWeight={selection === i ? GRAISSE_VALEUR_GRAPHIQUE : GRAISSE_LIBELLE_GRAPHIQUE}
               fill={selection === i ? C.texte : C.texteMuted}
               textAnchor="middle"
             >
-              {lbl}
+              {libelleMoisAxe(lbl, n)}
             </SvgText>
           ))}
         </Svg>
@@ -884,7 +929,7 @@ function GraphiqueEvolutionMulti({
               style={[
                 styles.evolutionTapZone,
                 {
-                  left: PADDING_LEFT + i * espacement - 16,
+                  left: margeGauche + i * espacement - 16,
                   height: chartH + 24 + PADDING_HAUT,
                 },
               ]}
@@ -1069,6 +1114,7 @@ function GraphiqueBarresEmpilees({
   const largeurUtile = chartW - margeGauche - PADDING_X;
   const espacement = n > 0 ? largeurUtile / n : largeurUtile;
   const largeurBarre = Math.min(28, espacement * 0.55);
+  const indicesLabelsBarres = indicesLabelsAffiches(n);
   const hauteurUtile = chartH - 10;
   // Mobile : barre touchée (ignorée si l'index n'existe plus après un
   // changement de période/filtre, ou si le mois est vide).
@@ -1221,7 +1267,10 @@ function GraphiqueBarresEmpilees({
             </Fragment>
           );
         })}
-        {labels.map((lbl, i) => (
+        {labels.map((lbl, i) =>
+          // Colonnes étroites (< 34px) : une étiquette sur deux/trois
+          // (mêmes paliers que les courbes), jamais de chevauchement.
+          espacement < 34 && !indicesLabelsBarres.includes(i) ? null : (
           <SvgText
             fontFamily={POLICE_GRAPHIQUE}
             key={`l${i}`}
@@ -1232,9 +1281,10 @@ function GraphiqueBarresEmpilees({
             textAnchor="middle"
             fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
           >
-            {lbl}
+            {libelleMoisAxe(lbl, n)}
           </SvgText>
-        ))}
+          ),
+        )}
       </Svg>
       {/* Zones de survol (une par colonne, toute la hauteur des barres) —
           Views RN plutôt que l'événement SVG, peu fiable sur le web. */}
@@ -3101,7 +3151,7 @@ export default function Analytics() {
     : Math.min(nbMoisSelectionne, LIMITE_MOIS_GRATUIT_STATS);
   // Suffixe de titre pour les sections calculées sur la période sélectionnée
   // (par opposition à LABEL_MOIS_ACTUEL, pour celles sur le mois en cours).
-  const labelPeriode = `${nbMois} derniers mois`;
+  const labelPeriode = nbMois === 1 ? "Ce mois-ci" : `${nbMois} derniers mois`;
 
   const moisAffiches = construireMoisPeriode(nbMois, MOIS_ACTUEL, ANNEE_ACTUELLE);
 
