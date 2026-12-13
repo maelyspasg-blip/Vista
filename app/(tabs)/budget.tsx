@@ -2532,18 +2532,27 @@ export default function Budget() {
               style={styles.triBouton}
               onPress={cyclerTriCategories}
               activeOpacity={0.7}
-            >
-              <Ionicons
-                name={triCategories === "montantDesc" ? "arrow-down" : "arrow-up"}
-                size={12}
-                color={C.texteMuted}
-              />
-              <Text style={[styles.triTexte, { color: C.texteMuted }]}>
-                {triCategories === "alpha"
-                  ? "A → Z"
+              accessibilityRole="button"
+              accessibilityLabel={
+                triCategories === "alpha"
+                  ? "Tri alphabétique"
                   : triCategories === "montantAsc"
-                    ? "Montant ↑"
-                    : "Montant ↓"}
+                    ? "Tri par montant croissant"
+                    : "Tri par montant décroissant"
+              }
+            >
+              {/* Une seule flèche (2026-12-13) : l'icône porte le sens du tri
+                  montant ("↓ Montant ↓" affichait deux flèches) ; pas
+                  d'icône en A → Z, dont la flèche est dans le texte. */}
+              {triCategories !== "alpha" && (
+                <Ionicons
+                  name={triCategories === "montantDesc" ? "arrow-down" : "arrow-up"}
+                  size={12}
+                  color={C.texteMuted}
+                />
+              )}
+              <Text style={[styles.triTexte, { color: C.texteMuted }]}>
+                {triCategories === "alpha" ? "A → Z" : "Montant"}
               </Text>
             </TouchableOpacity>
           </View>

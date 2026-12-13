@@ -43,8 +43,22 @@ export function CartesCategoriesSupprimees({
   const objStore = useObjectifs();
   const { couleurs: C } = useTheme();
 
+  // Exception assumée à la RÈGLE ci-dessus (2026-12-13, demande
+  // explicite) : une catégorie supprimée à 0 € dépensé / 0 € de budget,
+  // sans transaction ce mois-ci, n'a rien à montrer — masquée, avec la même
+  // condition que VueMoisArchive (budget ET dépense à 0). Affichage
+  // seulement : les totaux ne lisent pas ce composant.
   const categoriesSupprimees = objStore.enveloppes.filter(
-    (e) => e.type !== "Entrée" && estSupprimeeCeMois(e, annee, mois),
+    (e) =>
+      e.type !== "Entrée" &&
+      estSupprimeeCeMois(e, annee, mois) &&
+      !(
+        e.depense === 0 &&
+        e.budget === 0 &&
+        !objStore.transactions.some(
+          (t) => t.enveloppeId === e.id && estDansMois(t.date, mois, annee),
+        )
+      ),
   );
 
   if (categoriesSupprimees.length === 0) return null;

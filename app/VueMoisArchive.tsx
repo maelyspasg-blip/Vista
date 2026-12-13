@@ -191,16 +191,16 @@ export function VueMoisArchive({
   const disponible = disponibleDuMois(donnees, mois, annee) ?? 0;
 
   // P092 : lignes fantômes (ponctuelle à 0 € hors de son mois) masquées.
-  const categories = envs.filter(
-    (e) =>
-      e.type !== "Entrée" &&
-      !estLigneFantomeArchive(
-        e,
-        objStore.enveloppes.find((live) => live.id === e.id),
-        annee,
-        mois,
-      ),
-  );
+  // 2026-12-13 : une catégorie SUPPRIMÉE à 0 € dépensé / 0 € de budget dans
+  // ce mois est aussi masquée — affichage seulement : le snapshot (et donc
+  // les totaux, calculés sur `envs`) reste intact.
+  const categories = envs.filter((e) => {
+    if (e.type === "Entrée") return false;
+    const live = objStore.enveloppes.find((l) => l.id === e.id);
+    if (estLigneFantomeArchive(e, live, annee, mois)) return false;
+    if (live?.supprimeeLe && e.depense === 0 && e.budget === 0) return false;
+    return true;
+  });
   const entrees = envs.filter((e) => e.type === "Entrée" && e.depense > 0);
   const snapshot = objStore.historiquesMois.find(
     (s) => s.mois === mois && s.annee === annee,
@@ -713,7 +713,13 @@ export function VueMoisArchive({
       <View style={[styles.bandeau, { backgroundColor: C.fondSecondaire }]}>
         <Ionicons name="time-outline" size={14} color={C.texteMuted} />
         <Text style={[styles.bandeauTexte, { color: C.texteMuted }]}>
-          Historique — lecture seule
+          {/* Plus de "lecture seule" (2026-12-13) : un mois archivé
+              reste partiellement modifiable (renommer une catégorie, et
+              ajouter/corriger une dépense quand l'écran parent le permet,
+              P087) — le bandeau contredisait les crayons visibles. */}
+          {onModifierDepense || onAjouterDepense
+            ? "Mois clôturé — tu peux encore renommer une catégorie ou corriger une dépense"
+            : "Mois clôturé — tu peux encore renommer une catégorie"}
         </Text>
       </View>
 
@@ -897,7 +903,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     alignSelf: "flex-start",
   },
-  bandeauTexte: { fontSize: 12, fontWeight: "600" },
+  bandeauTexte: { fontSize: 12, fontWeight: "600", flexShrink: 1 },
   tuiles: { flexDirection: "row", gap: 10, marginBottom: 10 },
   tuile: {
     flex: 1,
