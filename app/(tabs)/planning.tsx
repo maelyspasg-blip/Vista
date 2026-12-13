@@ -73,6 +73,7 @@ import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
 import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import { SurvolBureau } from "../../components/SurvolBureau";
+import { formaterMinutes, SelectionPlageHoraire } from "../../components/SelectionPlageHoraire";
 import { useEspacePartage } from "../EspacePartageContext";
 import {
   EvenementPartenaire,
@@ -1353,11 +1354,15 @@ export default function Planning() {
     setModalCreationVisible(true);
   };
 
-  const ouvrirCreationRapide = (heureTexte: string, date: Date = dateActuelle) => {
+  const ouvrirCreationRapide = (
+    heureTexte: string,
+    date: Date = dateActuelle,
+    dureeHeures: number = 1,
+  ) => {
     if (bloquerSiInvite(isGuest, router)) return;
     setNomEvent("");
     setHeureEvent(heureTexte);
-    setDureeEvent("1");
+    setDureeEvent(String(dureeHeures));
     setDateEvent(date);
     setMultiJoursEvent(false);
     setDateFinEvent(date);
@@ -1377,6 +1382,45 @@ export default function Planning() {
     setEvenementEnEditionId(null);
     setEvenementEnEditionEstPartenaire(false);
     setModalCreationVisible(true);
+  };
+
+  // Sélection d'une plage horaire (components/SelectionPlageHoraire.tsx,
+  // 2026-12-13) : défilement de la grille et swipe d'onglet coupés pendant
+  // la sélection ; le tap d'une ligne (ouvrirCreationRapide) est ignoré
+  // pendant et juste après, pour qu'un relâchement ne crée pas deux fois.
+  const [selectionPlageEnCours, setSelectionPlageEnCours] = useState(false);
+  // `bloque` : vrai pendant la sélection et 500 ms après (setTimeout, pas
+  // Date.now — impur au sens du React Compiler).
+  const selectionPlageRef = useRef({ bloque: false, minuterie: null as ReturnType<typeof setTimeout> | null });
+  const decalageScrollJourRef = useRef(HEURE_SCROLL_INITIAL * HAUTEUR_HEURE);
+  const decalageScrollSemaineRef = useRef(HEURE_SCROLL_INITIAL * HAUTEUR_HEURE);
+  const debuterSelectionPlage = () => {
+    const r = selectionPlageRef.current;
+    if (r.minuterie) clearTimeout(r.minuterie);
+    r.minuterie = null;
+    r.bloque = true;
+    setSelectionPlageEnCours(true);
+    setSwipeOngletsActif(false);
+  };
+  const terminerSelectionPlage = () => {
+    const r = selectionPlageRef.current;
+    if (r.minuterie) clearTimeout(r.minuterie);
+    r.minuterie = setTimeout(() => {
+      r.bloque = false;
+      r.minuterie = null;
+    }, 500);
+    setSelectionPlageEnCours(false);
+    setSwipeOngletsActif(true);
+  };
+  const tapLigneAutorise = () => !selectionPlageRef.current.bloque;
+  const mesurerScroll = (
+    vue: ScrollView | null,
+    rappel: (haut: number, hauteur: number) => void,
+  ) => {
+    (vue as unknown as View | null)?.measureInWindow?.((_x, y, _l, h) => rappel(y, h));
+  };
+  const creerDepuisPlage = (debutMinutes: number, dureeHeures: number, date: Date) => {
+    ouvrirCreationRapide(formaterMinutes(debutMinutes), date, dureeHeures);
   };
 
   // RÈGLE À NE JAMAIS CASSER — ACCEPTE UN ÉVÉNEMENT DU PARTENAIRE : `ev` peut
@@ -1600,6 +1644,9 @@ export default function Planning() {
   // mais même dans ce dernier cas il n'est affiché qu'en lecture, jamais
   // modifiable : cf. condition ci-dessous, un clic dessus ne fait rien).
   const gererClicEvenement = (ev: EvenementUnifie) => {
+    // Bureau web : un clic légèrement glissé sur une carte peut démarrer
+    // une sélection de plage — pas d'ouverture d'édition en plus.
+    if (!tapLigneAutorise()) return;
     // Non modifiable = généré à partir d'une catégorie Fixe, d'un objectif
     // récurrent ou d'un historique de paiement (pas un vrai Evenement en
     // base) — rien à éditer ici. On ne navigue plus ailleurs dans ce cas :
@@ -2358,6 +2405,11 @@ export default function Planning() {
               <ScrollView
                 ref={scrollJourRef}
                 style={styles.timeline}
+                scrollEnabled={!selectionPlageEnCours}
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  decalageScrollJourRef.current = e.nativeEvent.contentOffset.y;
+                }}
                 // RÈGLE : flexGrow:1 (bug du 2026-09-06, device iOS physique,
                 // cf. RÈGLE sur le wrapper flex/height ci-dessus) — garantit
                 // que le contenu du ScrollView s'étire au moins jusqu'au bas
@@ -2423,7 +2475,18 @@ export default function Planning() {
                       );
                     })}
                   </View>
-                  <View style={styles.eventsCol}>
+                  <SelectionPlageHoraire
+                    style={styles.eventsCol}
+                    hauteurHeure={HAUTEUR_HEURE}
+                    appuiLong={!estBureauWeb}
+                    lireDecalageScroll={() => decalageScrollJourRef.current}
+                    defilerVers={(y) => scrollJourRef.current?.scrollTo({ y, animated: false })}
+                    mesurerVue={(rappel) => mesurerScroll(scrollJourRef.current, rappel)}
+                    couleur={C.purple}
+                    onDebutSelection={debuterSelectionPlage}
+                    onFinSelection={terminerSelectionPlage}
+                    onSelection={(debut, duree) => creerDepuisPlage(debut, duree, dateActuelle)}
+                  >
                     {/* RÈGLE : "ligne verticale fine et continue" (Timeline
                         premium) — hauteur posée explicitement (jamais
                         top:0/bottom:0) : eventsCol n'a pas de hauteur propre
@@ -2455,7 +2518,10 @@ export default function Planning() {
                           },
                         ]}
                         activeOpacity={0.5}
-                        onPress={() => ouvrirCreationRapide(`${HEURE_DEBUT + i}h00`)}
+                        onPress={() => {
+                          if (!tapLigneAutorise()) return;
+                          ouvrirCreationRapide(`${HEURE_DEBUT + i}h00`);
+                        }}
                       />
                     ))}
                     {calculerPositions(evsHorairesJour(dateActuelle)).map(
@@ -2537,7 +2603,7 @@ export default function Planning() {
                           <View style={styles.ligneActuellePoint} />
                         </View>
                       )}
-                  </View>
+                  </SelectionPlageHoraire>
                 </View>
                 <View style={{ height: 40 }} />
               </ScrollView>
@@ -2656,6 +2722,11 @@ export default function Planning() {
               <ScrollView
                 ref={scrollSemaineRef}
                 style={styles.timeline}
+                scrollEnabled={!selectionPlageEnCours}
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  decalageScrollSemaineRef.current = e.nativeEvent.contentOffset.y;
+                }}
                 // RÈGLE : flexGrow:1 (bug du 2026-09-06, device iOS physique,
                 // cf. RÈGLE sur le wrapper flex/height ci-dessus) — garantit
                 // que le contenu du ScrollView s'étire au moins jusqu'au bas
@@ -2704,7 +2775,7 @@ export default function Planning() {
 
                 {joursSemaineVue.map(
                   ({ jourDate, estAujourdhui, positions }, i) => (
-                    <View
+                    <SelectionPlageHoraire
                       key={i}
                       style={[
                         styles.weekDayTimelineCol,
@@ -2713,6 +2784,18 @@ export default function Planning() {
                           backgroundColor: teinteAujourdhui,
                         },
                       ]}
+                      hauteurHeure={HAUTEUR_HEURE}
+                      appuiLong={!estBureauWeb}
+                      lireDecalageScroll={() => decalageScrollSemaineRef.current}
+                      defilerVers={(y) => scrollSemaineRef.current?.scrollTo({ y, animated: false })}
+                      mesurerVue={(rappel) => mesurerScroll(scrollSemaineRef.current, rappel)}
+                      couleur={C.purple}
+                      onDebutSelection={debuterSelectionPlage}
+                      onFinSelection={terminerSelectionPlage}
+                      onSelection={(debut, duree) => {
+                        setDateActuelle(jourDate);
+                        creerDepuisPlage(debut, duree, jourDate);
+                      }}
                     >
                       {HEURES.map((h, hi) => (
                         <TouchableOpacity
@@ -2723,6 +2806,7 @@ export default function Planning() {
                           ]}
                           activeOpacity={0.5}
                           onPress={() => {
+                            if (!tapLigneAutorise()) return;
                             setDateActuelle(jourDate);
                             ouvrirCreationRapide(
                               `${HEURE_DEBUT + hi}h00`,
@@ -2791,7 +2875,7 @@ export default function Planning() {
                           <View style={styles.ligneActuellePoint} />
                         </View>
                       )}
-                    </View>
+                    </SelectionPlageHoraire>
                   ),
                 )}
               </View>
