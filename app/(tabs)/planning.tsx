@@ -110,6 +110,19 @@ function heureEnMinutes(heure: string): number {
   return parseInt(h) * 60 + (parseInt(m) || 0);
 }
 
+// RÈGLE À NE JAMAIS CASSER — DURÉE EN HEURES ENTIÈRES (2026-12-13) :
+// `evenements.duree` est un INTEGER en production — une durée décimale
+// ("1.5") était refusée à la sauvegarde, sans message. Toute durée saisie
+// passe par cette fonction (à la sortie du champ, visiblement, ET à
+// l'enregistrement) : arrondi à l'heure la plus proche, 1 h minimum,
+// virgule acceptée. À retirer seulement après une migration integer →
+// numeric de la colonne.
+function dureeHeuresEntiere(texte: string): number {
+  const valeur = parseFloat(texte.replace(",", "."));
+  if (!Number.isFinite(valeur) || valeur <= 0) return 1;
+  return Math.max(1, Math.round(valeur));
+}
+
 function dateVersISO(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
@@ -1520,7 +1533,7 @@ export default function Planning() {
       date: dateVersISO(dateEvent),
       dateFin: multiJoursEvent ? dateVersISO(dateFinEvent) : undefined,
       heure: heureEvent,
-      duree: parseFloat(dureeEvent) || 1,
+      duree: dureeHeuresEntiere(dureeEvent),
       couleur: couleurEvent,
       touteLaJournee: journeeEntiereEvent || multiJoursEvent,
       estFinancier: estFinancierEvent,
@@ -1678,7 +1691,7 @@ export default function Planning() {
       date: dateVersISO(dateEvent),
       dateFin: multiJoursEvent ? dateVersISO(dateFinEvent) : undefined,
       heure: heureEvent,
-      duree: parseFloat(dureeEvent) || 1,
+      duree: dureeHeuresEntiere(dureeEvent),
       couleur: couleurEvent,
       estFinancier: estFinancierEvent,
       montant,
@@ -1771,8 +1784,9 @@ export default function Planning() {
       ?.recurrent;
   };
 
-  // "Durée en petit" (Timeline premium) — ev.duree est en HEURES (float,
-  // cf. calculerPositions plus bas : `ev.duree * 60` pour convertir en
+  // "Durée en petit" (Timeline premium) — ev.duree est en HEURES (entières
+  // à l'écriture, cf. dureeHeuresEntiere ; lu comme un nombre, cf.
+  // calculerPositions plus bas : `ev.duree * 60` pour convertir en
   // minutes), jamais en minutes directement.
   const formaterDureeCourte = (dureeHeures: number): string => {
     const minutes = Math.round(dureeHeures * 60);
@@ -3444,7 +3458,7 @@ export default function Planning() {
                                 { color: C.texteMuted },
                               ]}
                             >
-                              Durée (en heures)
+                              Durée (en heures entières)
                             </Text>
                             <TextInput
                               style={[
@@ -3454,9 +3468,14 @@ export default function Planning() {
                                   color: C.texte,
                                 },
                               ]}
-                              keyboardType="numeric"
+                              keyboardType="number-pad"
                               value={dureeEvent}
                               onChangeText={setDureeEvent}
+                              // Arrondi visible à l'heure entière (cf.
+                              // dureeHeuresEntiere) : "1.5" devient "2".
+                              onBlur={() =>
+                                setDureeEvent(String(dureeHeuresEntiere(dureeEvent)))
+                              }
                               returnKeyType="done"
                               inputAccessoryViewID={ACCESSORY_ID}
                             />
