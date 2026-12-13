@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, Text, View } from "react-native";
-import { formaterMontant } from "../utils/montant";
+import { formaterMontant, formaterEuros } from "../utils/montant";
 import { parseDateFixeLocale } from "../utils/dateOnly";
 
 // RÈGLE À NE JAMAIS CASSER — CATÉGORIE FIXE = STATUT BINAIRE, JAMAIS DE JAUGE
@@ -65,7 +65,7 @@ export function MontantFixe({
           color={payee ? couleurPayee : couleurAttente}
         />
         <Text style={[styles.montant, { color: couleurMontant }]}>
-          {formaterMontant(montant)} €{!payee && !datePrevue ? " prévus" : ""}
+          {formaterEuros(montant)}{!payee && !datePrevue ? " prévus" : ""}
         </Text>
       </View>
       {datePrevue && (

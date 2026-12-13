@@ -7,7 +7,7 @@ import { BoutonPrincipal } from "./BoutonPrincipal";
 import { PALETTE_COULEURS } from "./ColorPicker";
 import { parseDateFixeLocale, useObjectifs } from "./store";
 import { estLigneFantomeArchive } from "../utils/budget";
-import { formaterMontant } from "../utils/montant";
+import { formaterEuros } from "../utils/montant";
 import { Text } from "./Texte";
 import { TextInput } from "./TexteInput";
 import { useTheme } from "./ThemeContext";
@@ -310,8 +310,8 @@ export function VueMoisArchive({
                   prévu), jamais "X € / X €" ni jauge. */}
               <Text style={[styles.envMontant, { color: couleur }]}>
                 {env.type === "Fixe"
-                  ? `${formaterMontant(env.depense > 0 ? env.depense : env.budget)} €`
-                  : `${formaterMontant(env.depense)} € / ${formaterMontant(env.budget)} €`}
+                  ? `${formaterEuros(env.depense > 0 ? env.depense : env.budget)}`
+                  : `${formaterEuros(env.depense)} / ${formaterEuros(env.budget)}`}
               </Text>
               <Text style={[styles.chevron, { color: couleur }]}>
                 {estOuverte ? "▾" : "▸"}
@@ -328,7 +328,7 @@ export function VueMoisArchive({
           )}
           {montantMoisPrecedent !== null && deltaMoisPrecedent !== null && (
             <Text style={[styles.envDeltaTexte, { color: C.texteMuted }]}>
-              Mois précédent : {formaterMontant(montantMoisPrecedent)} €{" "}
+              Mois précédent : {formaterEuros(montantMoisPrecedent)}{" "}
               <Text
                 onPress={() =>
                   setDeltaPourcentagePour((prev) => ({
@@ -344,7 +344,7 @@ export function VueMoisArchive({
                 (
                 {deltaPourcentagePour[env.id] && pctDeltaMoisPrecedent !== null
                   ? `${pctDeltaMoisPrecedent > 0 ? "+" : ""}${pctDeltaMoisPrecedent.toFixed(0)} %`
-                  : `${deltaMoisPrecedent > 0 ? "+" : ""}${formaterMontant(deltaMoisPrecedent)} €`}
+                  : `${formaterEuros(deltaMoisPrecedent, { signe: true })}`}
                 )
               </Text>
             </Text>
@@ -380,7 +380,7 @@ export function VueMoisArchive({
                     </Text>
                   </View>
                   <Text style={[styles.txMontant, { color: couleur }]}>
-                    - {formaterMontant(ligne.montant)} €
+                    - {formaterEuros(ligne.montant)}
                   </Text>
                   {env.type === "Variable" && onSupprimerDepense && (
                     <TouchableOpacity
@@ -444,7 +444,7 @@ export function VueMoisArchive({
             </TouchableOpacity>
           </View>
           <Text style={[styles.envMontant, { color: couleur }]}>
-            {formaterMontant(env.depense)} €
+            {formaterEuros(env.depense)}
           </Text>
         </View>
       </View>
@@ -529,8 +529,8 @@ export function VueMoisArchive({
   })();
   const montantPartenaireArchive = (e: EnvPartenaireArchive) =>
     e.type === "Entrée"
-      ? `+${formaterMontant(e.depense)} €`
-      : `${formaterMontant(e.depense)} € / ${formaterMontant(e.budget)} €`;
+      ? `+${formaterEuros(e.depense)}`
+      : `${formaterEuros(e.depense)} / ${formaterEuros(e.budget)}`;
   const rendreElementArchivePartage = (el: ElementArchive) => (
     <View key={el.id}>
       {el.categorie
@@ -633,7 +633,7 @@ export function VueMoisArchive({
                       </Text>
                     </View>
                     <Text style={[styles.envMontant, { color: couleur }]}>
-                      {formaterMontant(o.actuel)} € / {formaterMontant(o.cible)} €
+                      {formaterEuros(o.actuel)} / {formaterEuros(o.cible)}
                     </Text>
                   </View>
                   <BarreProgression
@@ -721,24 +721,24 @@ export function VueMoisArchive({
         <View style={[styles.tuile, { backgroundColor: C.fondSecondaire }]}>
           <Text style={[styles.tuileLabel, { color: C.texteMuted }]}>Dépensé</Text>
           <Text style={[styles.tuileValeur, { color: C.texte }]}>
-            {Math.round(totalDepense)} €
+            {formaterEuros(Math.round(totalDepense))}
           </Text>
         </View>
         <View style={[styles.tuile, { backgroundColor: C.fondSecondaire }]}>
           <Text style={[styles.tuileLabel, { color: C.texteMuted }]}>Reçu</Text>
           <Text style={[styles.tuileValeur, { color: C.vertText }]}>
-            {Math.round(totalRecu)} €
+            {formaterEuros(Math.round(totalRecu))}
           </Text>
         </View>
         <View style={[styles.tuile, { backgroundColor: C.fondSecondaire }]}>
           <Text style={[styles.tuileLabel, { color: C.texteMuted }]}>Épargné</Text>
           <Text style={[styles.tuileValeur, { color: C.vertText }]}>
-            {Math.round(epargne)} €
+            {formaterEuros(Math.round(epargne))}
           </Text>
         </View>
       </View>
       <Text style={[styles.disponibleTexte, { color: C.texteMuted }]}>
-        Disponible en fin de mois : {Math.round(disponible)} €
+        Disponible en fin de mois : {formaterEuros(Math.round(disponible))}
       </Text>
 
       {colonnesPartageArchive ?? dispositionSoloBureauArchive ?? (

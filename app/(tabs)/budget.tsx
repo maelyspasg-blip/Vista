@@ -51,7 +51,7 @@ import {
 } from "../useTablette";
 import { PALETTE_COULEURS } from "../ColorPicker";
 import { couleurLaPlusDistincte } from "../../utils/couleurs";
-import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
+import { formaterEuros, formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
 import { ACCENTS_KPI, BandeauKpiBureau, LigneCalculKpi } from "../../components/BandeauKpiBureau";
 import { defilerVers } from "../../utils/cibleDefilement";
 import { useIconesEnveloppes } from "../../components/IconeEnveloppe";
@@ -764,9 +764,9 @@ export default function Budget() {
                 {/* P082 : une Entrée est un montant simple, jamais une jauge. */}
                 {item.type === "Entrée"
                   ? item.depense !== 0
-                    ? `+${formaterMontant(item.depense)} €`
-                    : `${formaterMontant(item.budget)} € prévus`
-                  : `${formaterMontant(item.depense)} € / ${formaterMontant(item.budget)} €`}
+                    ? `+${formaterEuros(item.depense)}`
+                    : `${formaterEuros(item.budget)} prévus`
+                  : `${formaterEuros(item.depense)} / ${formaterEuros(item.budget)}`}
               </Text>
             )}
           </View>
@@ -809,13 +809,13 @@ export default function Budget() {
               Moi{" "}
               {enPourcentage
                 ? `${Math.round(pctMoi)}%`
-                : `${formaterMontant(item.moiDepense)}€`}
+                : `${formaterEuros(item.moiDepense)}`}
             </Text>
             <Text style={[styles.contributionLegendeTexte, { color: couleurPartenaire }]}>
               {membrePartenaire?.prenom || "Partenaire"}{" "}
               {enPourcentage
                 ? `${Math.round(pctPartenaire)}%`
-                : `${formaterMontant(item.partenaireDepense)}€`}
+                : `${formaterEuros(item.partenaireDepense)}`}
             </Text>
           </TouchableOpacity>
         )}
@@ -1100,12 +1100,12 @@ export default function Budget() {
     .filter((l) => !l.estEntree)
     .reduce((s, l) => s + l.montant, 0);
   const infobulleDepenseBureau = [
-    `Dépensé : ${formaterMontant(totalDepenses)} €`,
+    `Dépensé : ${formaterEuros(totalDepenses)}`,
     budgetTotal > 0
-      ? `${Math.round((totalDepenses / budgetTotal) * 100)} % du budget (${formaterMontant(budgetTotal)} €)`
+      ? `${Math.round((totalDepenses / budgetTotal) * 100)} % du budget (${formaterEuros(budgetTotal)})`
       : "Aucun budget défini ce mois",
     depensesSeulesPrecedent !== null
-      ? `vs mois dernier : ${totalDepenses - depensesSeulesPrecedent > 0 ? "+" : ""}${formaterMontant(totalDepenses - depensesSeulesPrecedent)} €`
+      ? `vs mois dernier : ${formaterEuros(totalDepenses - depensesSeulesPrecedent, { signe: true })}`
       : "vs mois dernier : aucun mois archivé",
   ];
   // Tuile Disponible : calcul complet, EXACTEMENT la formule de
@@ -1113,25 +1113,25 @@ export default function Budget() {
   // "vraiment libre" (− dépenses prévues restantes). Jamais un "budget"
   // en point de départ : ce n'est pas ce que calcule la tuile.
   const infobulleCalculDisponible: LigneCalculKpi[] = [
-    { signe: "", montant: `${formaterMontant(revenusRecusCeMois)} €`, libelle: "reçu" },
-    { signe: "−", montant: `${formaterMontant(totalDepenses)} €`, libelle: "dépensé" },
-    { signe: "−", montant: `${formaterMontant(totalEpargne)} €`, libelle: "mis de côté" },
+    { signe: "", montant: `${formaterEuros(revenusRecusCeMois)}`, libelle: "reçu" },
+    { signe: "−", montant: `${formaterEuros(totalDepenses)}`, libelle: "dépensé" },
+    { signe: "−", montant: `${formaterEuros(totalEpargne)}`, libelle: "mis de côté" },
     {
       signe: "=",
-      montant: `${formaterMontant(disponibleMaintenant)} €`,
+      montant: `${formaterEuros(disponibleMaintenant)}`,
       libelle: "disponible",
       total: true,
     },
-    { signe: "−", montant: `${formaterMontant(depensesPrevuesRestantes)} €`, libelle: "prévu" },
+    { signe: "−", montant: `${formaterEuros(depensesPrevuesRestantes)}`, libelle: "prévu" },
     {
       signe: "=",
-      montant: `${formaterMontant(disponibleMaintenant - depensesPrevuesRestantes)} €`,
+      montant: `${formaterEuros(disponibleMaintenant - depensesPrevuesRestantes)}`,
       libelle: "vraiment libre",
       total: true,
     },
   ];
   const infobulleEpargneBureau = [
-    `Mis de côté : ${formaterMontant(totalEpargne)} €`,
+    `Mis de côté : ${formaterEuros(totalEpargne)}`,
     revenusRecusCeMois > 0
       ? `Taux d'épargne : ${Math.round((totalEpargne / revenusRecusCeMois) * 100)} % des revenus reçus`
       : "Taux d'épargne : aucun revenu reçu ce mois",
@@ -1213,7 +1213,7 @@ export default function Budget() {
     propositionReportAffichee.current = cle;
     Alert.alert(
       "Report du mois précédent",
-      `Ton report en ${MOIS_LABELS[propositionReport.mois]} passe de ${formaterMontant(propositionReport.ancien)} € à ${formaterMontant(propositionReport.nouveau)} €. Mettre à jour ?`,
+      `Ton report en ${MOIS_LABELS[propositionReport.mois]} passe de ${formaterEuros(propositionReport.ancien)} à ${formaterEuros(propositionReport.nouveau)}. Mettre à jour ?`,
       [
         {
           text: "Non",
@@ -1388,7 +1388,7 @@ export default function Budget() {
     if (bloquerSiInvite(isGuest, router)) return;
     Alert.alert(
       `Supprimer "${nom}" ?`,
-      `Cette dépense de ${formaterMontant(montant)} € sera définitivement supprimée.`,
+      `Cette dépense de ${formaterEuros(montant)} sera définitivement supprimée.`,
       [
         { text: "Annuler", style: "cancel" },
         {
@@ -1601,7 +1601,7 @@ export default function Budget() {
                 />
               ) : (
                 <Text style={[styles.envMontant, { color: env.couleur }]}>
-                  {formaterMontant(env.depense)} € / {formaterMontant(env.budget)} €
+                  {formaterEuros(env.depense)} / {formaterEuros(env.budget)}
                 </Text>
               )}
               <Text style={[styles.chevron, { color: env.couleur }]}>
@@ -1633,7 +1633,7 @@ export default function Budget() {
           {montantMoisPrecedent !== null && deltaMoisPrecedent !== null && (
             <View style={styles.envDeltaRow}>
               <Text style={[styles.envDeltaTexte, { color: C.texteMuted }]}>
-                Mois dernier : {formaterMontant(montantMoisPrecedent)} €{" "}
+                Mois dernier : {formaterEuros(montantMoisPrecedent)}{" "}
                 <Text
                   onPress={() =>
                     setDeltaPourcentagePourCategorie((prev) => ({
@@ -1649,7 +1649,7 @@ export default function Budget() {
                   (
                   {deltaPourcentagePourCategorie[env.id] && pctDeltaMoisPrecedent !== null
                     ? `${pctDeltaMoisPrecedent > 0 ? "+" : ""}${pctDeltaMoisPrecedent.toFixed(0)} %`
-                    : `${deltaMoisPrecedent > 0 ? "+" : ""}${formaterMontant(deltaMoisPrecedent)} €`}
+                    : `${formaterEuros(deltaMoisPrecedent, { signe: true })}`}
                   )
                 </Text>
               </Text>
@@ -1688,7 +1688,7 @@ export default function Budget() {
                   key={`${h.annee}-${h.mois}`}
                   style={[styles.envHistoriqueLigne, { color: C.texteMuted }]}
                 >
-                  {MOIS_LABELS[h.mois]} {h.annee} : {formaterMontant(h.montant)} €
+                  {MOIS_LABELS[h.mois]} {h.annee} : {formaterEuros(h.montant)}
                 </Text>
               ))}
             </View>
@@ -1721,7 +1721,7 @@ export default function Budget() {
                             ]}
                           >
                             {m.nom}
-                            {m.montant !== null ? ` ${formaterMontant(m.montant)}€` : ""}
+                            {m.montant !== null ? ` ${formaterEuros(m.montant)}` : ""}
                           </Text>
                         </TouchableOpacity>
                         <TouchableOpacity
@@ -1854,7 +1854,7 @@ export default function Budget() {
                         </Text>
                       </View>
                       <Text style={[styles.txMontant, { color: env.couleur }]}>
-                        - {formaterMontant(ligne.montant)} €
+                        - {formaterEuros(ligne.montant)}
                       </Text>
                       {ligne.source === "transaction" && (
                         <TouchableOpacity
@@ -1956,7 +1956,7 @@ export default function Budget() {
                       </Text>
                     </View>
                     <Text style={[styles.txMontant, { color: env.couleur }]}>
-                      - {formaterMontant(ligne.montant)} €
+                      - {formaterEuros(ligne.montant)}
                     </Text>
                   </TouchableOpacity>
                   </SurvolBureau>
@@ -2132,7 +2132,7 @@ export default function Budget() {
                     },
                   ]}
                 >
-                  {formaterMontant(disponibleMaintenant)} €
+                  {formaterEuros(disponibleMaintenant)}
                 </Text>
                 <Text
                   style={[
@@ -2144,7 +2144,7 @@ export default function Budget() {
                   ]}
                   numberOfLines={1}
                 >
-                  Budget mensuel : {formaterMontant(budgetTotal)} €
+                  Budget mensuel : {formaterEuros(budgetTotal)}
                 </Text>
               </View>
             </View>
@@ -2172,7 +2172,7 @@ export default function Budget() {
                   >
                     {deltaDepensesTotalPourcentage && pctDeltaDepensesTotal !== null
                       ? `${pctDeltaDepensesTotal > 0 ? "+" : ""}${pctDeltaDepensesTotal.toFixed(0)} %`
-                      : `${deltaDepensesTotal > 0 ? "+" : ""}${formaterMontant(deltaDepensesTotal)} €`}
+                      : `${formaterEuros(deltaDepensesTotal, { signe: true })}`}
                     {" vs mois dernier"}
                   </Text>
                 </TouchableOpacity>
@@ -2213,7 +2213,7 @@ export default function Budget() {
                         { color: theme === "sombre" ? "rgba(255,255,255,0.6)" : C.texteMuted },
                       ]}
                     >
-                      {MOIS_LABELS[h.mois]} {h.annee} : {formaterMontant(h.montant)} €
+                      {MOIS_LABELS[h.mois]} {h.annee} : {formaterEuros(h.montant)}
                     </Text>
                   ))}
                 </View>
@@ -2291,7 +2291,7 @@ export default function Budget() {
                   { color: theme === "sombre" ? "rgba(255,255,255,0.7)" : C.texteMuted },
                 ]}
               >
-                Dépenses {formaterMontant(totalDepenses)} €
+                Dépenses {formaterEuros(totalDepenses)}
               </Text>
             </View>
             <TouchableOpacity
@@ -2308,7 +2308,7 @@ export default function Budget() {
                   { color: theme === "sombre" ? "rgba(255,255,255,0.7)" : C.texteMuted },
                 ]}
               >
-                Argent immobilisé {formaterMontant(totalEpargne)} €
+                Argent immobilisé {formaterEuros(totalEpargne)}
               </Text>
               <Ionicons
                 name={argentImmobiliseOuvert ? "chevron-up" : "chevron-down"}
@@ -2327,7 +2327,7 @@ export default function Budget() {
                     { color: theme === "sombre" ? "rgba(255,255,255,0.7)" : C.texteMuted },
                   ]}
                 >
-                  Épargne {formaterMontant(epargneGenerique)} €
+                  Épargne {formaterEuros(epargneGenerique)}
                 </Text>
               </View>
             )}
@@ -2342,7 +2342,7 @@ export default function Budget() {
                     { color: theme === "sombre" ? "rgba(255,255,255,0.7)" : C.texteMuted },
                   ]}
                 >
-                  Objectifs {formaterMontant(contributionObjectifsAffichee)} €
+                  Objectifs {formaterEuros(contributionObjectifsAffichee)}
                 </Text>
               </View>
             )}
@@ -2477,7 +2477,7 @@ export default function Budget() {
                     {o.nom}
                   </Text>
                   <Text style={[styles.envMontant, { color: o.couleur }]}>
-                    {formaterMontant(o.actuel)} € / {formaterMontant(o.cible)} €
+                    {formaterEuros(o.actuel)} / {formaterEuros(o.cible)}
                   </Text>
                 </View>
                 <Text style={[styles.envPctBudget, { color: C.texteMuted, marginTop: 0 }]}>
@@ -2689,7 +2689,7 @@ export default function Budget() {
                   {/* Dépense fixe (2026-11-28) : montant seul, jamais de
                       jauge ni de "X € / X €". */}
                   <Text style={[styles.envMontant, { color: p.couleur }]}>
-                    {formaterMontant(p.montant)} €
+                    {formaterEuros(p.montant)}
                   </Text>
                 </View>
               </View>
@@ -2764,7 +2764,7 @@ export default function Budget() {
                   {/* P082 : montant réellement reçu (`depense`), en montant
                       simple — jamais "+prévu € / prévu €" avec une jauge. */}
                   <Text style={[styles.envMontant, { color: env.couleur }]}>
-                    +{formaterMontant(env.depense)} €
+                    +{formaterEuros(env.depense)}
                   </Text>
                 </View>
               </View>
@@ -2813,7 +2813,7 @@ export default function Budget() {
                     </Text>
                   </View>
                   <Text style={[styles.txMontant, { color: C.texte }]}>
-                    - {formaterMontant(e.montant ?? 0)} €
+                    - {formaterEuros(e.montant ?? 0)}
                   </Text>
                 </View>
               ))}
@@ -2877,7 +2877,7 @@ export default function Budget() {
                       style={[styles.fixeMontant, { color: ligne.couleur }]}
                     >
                       {ligne.estEntree ? "+" : ""}
-                      {formaterMontant(ligne.montant)} €
+                      {formaterEuros(ligne.montant)}
                     </Text>
                   </View>
                   <View style={styles.fixeRowBottom}>
@@ -3173,13 +3173,13 @@ export default function Budget() {
                 onPress: () => defilerVers(refListeCategories),
                 libelleAccessible: "Dépensé — aller à la liste des catégories",
                 infobulle: infobulleDepenseBureau,
-                valeur: `${formaterMontant(totalDepenses)} €`,
-                detail: `sur ${formaterMontant(budgetTotal)} € de budget`,
+                valeur: `${formaterEuros(totalDepenses)}`,
+                detail: `sur ${formaterEuros(budgetTotal)} de budget`,
               },
               {
                 cle: "disponible",
                 libelle: "Disponible",
-                valeur: `${formaterMontant(disponibleMaintenant)} €`,
+                valeur: `${formaterEuros(disponibleMaintenant)}`,
                 // Teal ; rouge si négatif.
                 accent:
                   disponibleMaintenant < 0 ? ACCENTS_KPI.rouge : ACCENTS_KPI.teal,
@@ -3194,7 +3194,7 @@ export default function Budget() {
                 libelle: "Épargné ce mois",
                 accent: ACCENTS_KPI.violet,
                 icone: "PiggyBank",
-                valeur: `${formaterMontant(totalEpargne)} €`,
+                valeur: `${formaterEuros(totalEpargne)}`,
                 detail: "Épargne et objectifs",
                 infobulle: infobulleEpargneBureau,
               },
@@ -3522,7 +3522,7 @@ export default function Budget() {
                                 ]}
                               >
                                 {m.nom}
-                                {m.montant !== null ? ` ${formaterMontant(m.montant)}€` : ""}
+                                {m.montant !== null ? ` ${formaterEuros(m.montant)}` : ""}
                               </Text>
                             </TouchableOpacity>
                           ))}

@@ -13,7 +13,7 @@ import {
   View,
 } from "react-native";
 import { supabase } from "../../supabaseClient";
-import { parseMontant, sanitizeMontantInput, formaterMontant } from "../../utils/montant";
+import { parseMontant, sanitizeMontantInput, arrondirMontant, formaterEuros } from "../../utils/montant";
 import { messageErreurAuth } from "../authErrors";
 import { PALETTE_COULEURS } from "../ColorPicker";
 import { couleurLaPlusDistincte } from "../../utils/couleurs";
@@ -628,7 +628,7 @@ export default function Preferences() {
                     {ligne.nom}
                   </Text>
                   <Text style={[styles.ligneListeDetail, { color: C.texteMuted }]}>
-                    {formaterMontant(parseMontant(ligne.montant))} € · {ligne.type}
+                    {formaterEuros(parseMontant(ligne.montant))} · {ligne.type}
                     {ligne.repeteChaqueMois ? "" : " · ponctuelle"}
                   </Text>
                   <TouchableOpacity
@@ -783,7 +783,7 @@ export default function Preferences() {
   if (salaireCree) {
     resume.push({
       nom: "Salaire",
-      montant: formaterMontant(parseMontant(salaire)),
+      montant: arrondirMontant(parseMontant(salaire)),
       type: "Entrée",
       couleur: salaireCree.couleur,
     });
@@ -791,7 +791,7 @@ export default function Preferences() {
   if (loyerCree) {
     resume.push({
       nom: "Loyer",
-      montant: formaterMontant(parseMontant(loyer)),
+      montant: arrondirMontant(parseMontant(loyer)),
       type: "Fixe",
       couleur: loyerCree.couleur,
     });
@@ -799,7 +799,7 @@ export default function Preferences() {
   if (coursesCree) {
     resume.push({
       nom: "Courses",
-      montant: formaterMontant(parseMontant(courses)),
+      montant: arrondirMontant(parseMontant(courses)),
       type: "Variable",
       couleur: coursesCree.couleur,
     });
@@ -808,7 +808,7 @@ export default function Preferences() {
     if (l.enveloppeId && l.couleur) {
       resume.push({
         nom: l.nom.trim(),
-        montant: formaterMontant(parseMontant(l.montant)),
+        montant: arrondirMontant(parseMontant(l.montant)),
         type: l.type,
         couleur: l.couleur,
       });
@@ -845,7 +845,7 @@ export default function Preferences() {
               </Text>
             </View>
             <Text style={[styles.resumeMontant, { color: cat.couleur }]}>
-              {cat.montant} €
+              {formaterEuros(Number(cat.montant) || 0)}
             </Text>
           </View>
         ))

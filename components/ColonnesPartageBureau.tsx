@@ -2,7 +2,7 @@ import { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "../app/Texte";
 import { useTheme } from "../app/ThemeContext";
-import { formaterMontant } from "../utils/montant";
+import { formaterEuros } from "../utils/montant";
 import { LigneSurvolInline } from "./LigneSurvolInline";
 
 // RÈGLE À NE JAMAIS CASSER — VUE PARTAGÉE EN 3 COLONNES, BUREAU WEB
@@ -145,7 +145,7 @@ export function ColonnesPartageBureau<T extends ElementCategorie>({
                       {o.nom}
                     </Text>
                     <Text style={[styles.objectifMontant, { color: C.texteMuted }]}>
-                      {formaterMontant(o.actuel)} € / {formaterMontant(o.cible)} €
+                      {formaterEuros(o.actuel)} / {formaterEuros(o.cible)}
                     </Text>
                   </View>
                   </LigneSurvolInline>

@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Enveloppe, SnapshotMois } from "./store";
+import { formaterEuros } from "../utils/montant";
 
 // RÈGLE À NE JAMAIS CASSER — BANDEAU IN-APP, PAS DE NOTIFICATION PUSH :
 // remplace l'ancien mécanisme à base d'expo-notifications (voir git blame —
@@ -124,14 +125,14 @@ export async function determinerAlerteBudget(
           enveloppeId: enveloppe.id,
           categorie: enveloppe.nom,
           type: "depassement",
-          texte: `${enveloppe.nom} — budget dépassé de ${Math.round(depassement)}€`,
+          texte: `${enveloppe.nom} — budget dépassé de ${formaterEuros(Math.round(depassement))}`,
         });
       } else if (pourcentageUtilise >= 0.8) {
         candidatsParPriorite.approche.push({
           enveloppeId: enveloppe.id,
           categorie: enveloppe.nom,
           type: "approche",
-          texte: `${enveloppe.nom} — 80% utilisé, il te reste ${Math.round(reste)}€`,
+          texte: `${enveloppe.nom} — 80% utilisé, il te reste ${formaterEuros(Math.round(reste))}`,
         });
       } else if (jourActuelMois > 10) {
         // RÈGLE : ne se déclenche qu'après le 10ème jour du mois — avant

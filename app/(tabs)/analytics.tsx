@@ -86,7 +86,7 @@ import { genererInsightsPeriode } from "../../utils/tendancesPeriode";
 // les usages existants (LABEL_MOIS_ACTUEL, "Variation d'un mois à
 // l'autre", etc.), pas parce qu'il coexiste encore avec une version courte.
 import { MOIS_LABELS as MOIS_LABELS_COMPLETS } from "../../utils/exportExcel";
-import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
+import { parseMontant, sanitizeMontantInput, formaterEuros, formaterMontant } from "../../utils/montant";
 import { useGuest } from "../GuestContext";
 import { bloquerSiInvite } from "../guestGate";
 import { InfoBulle } from "../InfoBulle";
@@ -527,9 +527,9 @@ function GraphiqueLignes({
           const ecart = reel - prevu;
           return [
             libellesSurvol[indexSurvol],
-            `Réel : ${formaterMontant(reel)} €`,
-            `Prévu : ${formaterMontant(prevu)} €`,
-            `Écart : ${ecart > 0 ? "+" : ""}${formaterMontant(ecart)} € ${ecart <= 0 ? "✓" : "⚠"}`,
+            `Réel : ${formaterEuros(reel)}`,
+            `Prévu : ${formaterEuros(prevu)}`,
+            `Écart : ${formaterEuros(ecart, { signe: true })} ${ecart <= 0 ? "✓" : "⚠"}`,
           ];
         })()
       : null;
@@ -583,7 +583,7 @@ function GraphiqueLignes({
               textAnchor="end"
               fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
             >
-              {t}€
+              {formaterEuros(t)}
             </SvgText>
           </Fragment>
         );
@@ -621,7 +621,7 @@ function GraphiqueLignes({
             fill={l.couleur}
             textAnchor={estDernier ? "end" : estPremier ? "start" : "middle"}
           >
-            {Math.round(l.valeur)}€
+            {formaterEuros(Math.round(l.valeur))}
           </SvgText>
         )),
       )}
@@ -771,7 +771,7 @@ function GraphiqueEvolutionMulti({
                   textAnchor="end"
                   fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
                 >
-                  {t}€
+                  {formaterEuros(t)}
                 </SvgText>
               </Fragment>
             );
@@ -816,7 +816,7 @@ function GraphiqueEvolutionMulti({
             items.map((l, j) => {
               // Même taille pour tous les points : seul le gras distingue le
               // dernier point (mise en avant légère, sans écart de taille).
-              const texte = `${Math.round(l.valeur)}€`;
+              const texte = `${formaterEuros(Math.round(l.valeur))}`;
               const x = estDernier ? l.x + 2 : estPremier ? l.x - 2 : l.x;
               const anchor = estDernier ? "end" : estPremier ? "start" : "middle";
               // Largeur approximative (pas de mesure de texte synchrone
@@ -926,7 +926,7 @@ function GraphiqueEvolutionMulti({
                 {s.label}
               </Text>
               <Text style={[styles.evolutionInfoValeur, { color: C.texte }]}>
-                {formaterMontant(s.donnees[selection])} €
+                {formaterEuros(s.donnees[selection])}
               </Text>
             </View>
           ))}
@@ -947,9 +947,9 @@ type SegmentBarreEmpilee = {
 // de barres TOUJOURS sombres, jamais blancs — plus de calcul de contraste.
 // Couleur selon le thème (#1F3D36 clair / #E8E4D8 sombre), lue dans le
 // composant via useCouleursTexteVista (app/couleursTexteVista.ts).
-// Montant entier "1 234 €" (espace normale comme séparateur de milliers).
+// Montant entier "1 234 €" — format français unique (utils/montant.ts).
 function formaterEurosEntiers(v: number): string {
-  return `${Math.round(v).toLocaleString("fr-FR").replace(/\s/g, " ")} €`;
+  return formaterEuros(Math.round(v));
 }
 // Transition d'opacité des libellés au survol (CSS, web uniquement — cast
 // car absente des types RN).
@@ -964,11 +964,11 @@ const PROPS_TRANSITION_OPACITE_WEB = {
 function formaterEurosCompact(v: number, avecEuro: boolean): string {
   const s =
     v < 1000
-      ? `${Math.round(v)}`
+      ? formaterMontant(Math.round(v))
       : v < 10000
         ? `${(v / 1000).toFixed(1).replace(".", ",").replace(",0", "")}k`
         : `${Math.round(v / 1000)}k`;
-  return avecEuro ? `${s}€` : s;
+  return avecEuro ? `${s}\u00A0€` : s;
 }
 // Rayon des coins SUPÉRIEURS du segment du haut de chaque barre (2026-12-06).
 const RAYON_SOMMET_BARRE = 4;
@@ -1059,7 +1059,7 @@ function GraphiqueBarresEmpilees({
   // montants. ~6px par caractère à 9px + 6px d'écart à l'axe + 4px d'air.
   const LARGEUR_CAR_AXE = 6;
   const plusLongLibelleY = Math.max(
-    ...ticks.map((t) => (mode === "pct" ? `${t}%` : `${t}€`).length),
+    ...ticks.map((t) => (mode === "pct" ? `${t}%` : formaterEuros(t)).length),
   );
   const margeGauche = Math.max(
     PADDING_LEFT,
@@ -1108,7 +1108,7 @@ function GraphiqueBarresEmpilees({
                 textAnchor="end"
                 fontWeight={GRAISSE_LIBELLE_GRAPHIQUE}
               >
-                {mode === "pct" ? `${t}%` : `${t}€`}
+                {mode === "pct" ? `${t}%` : formaterEuros(t)}
               </SvgText>
             </Fragment>
           );
@@ -1421,7 +1421,7 @@ function JaugeRepartition({
               {s.label}
             </Text>
             <Text style={[styles.jaugePct, { color: C.texteMuted }]}>
-              {Math.round((s.montant / total) * 100)}% · {formaterMontant(s.montant)} €
+              {Math.round((s.montant / total) * 100)}% · {formaterEuros(s.montant)}
             </Text>
           </View>
         ))}
@@ -1585,7 +1585,7 @@ function GraphiqueDonutCouple({
                 {survole.label}
               </Text>
               <Text style={{ fontSize: 20, fontWeight: "800", color: survole.couleur }}>
-                {formaterMontant(survole.valeur)} €
+                {formaterEuros(survole.valeur)}
               </Text>
               <Text style={{ fontSize: 12, color: C.texteMuted }}>
                 {Math.round((survole.valeur / total) * 100)} %
@@ -1594,7 +1594,7 @@ function GraphiqueDonutCouple({
           ) : (
             <>
               <Text style={{ fontSize: 19, fontWeight: "700", color: C.texte }}>
-                {formaterMontant(total)} €
+                {formaterEuros(total)}
               </Text>
               <Text style={{ fontSize: 11, color: C.texteMuted }}>
                 dépenses communes
@@ -1628,7 +1628,7 @@ function GraphiqueDonutCouple({
                 </Text>
               </View>
               <Text style={[styles.couplePct, { color: C.texteMuted }]}>
-                {formaterMontant(s.valeur)} € ·{" "}
+                {formaterEuros(s.valeur)} ·{" "}
                 {Math.round((s.valeur / total) * 100)}%
               </Text>
             </View>
@@ -1735,7 +1735,7 @@ function GraphiqueRepartitionCategoriePersonne({
               <Text
                 style={[styles.repartitionCategorieMontant, { color: C.texte }]}
               >
-                {formaterMontant(s.total)} €
+                {formaterEuros(s.total)}
               </Text>
             </View>
             <Text
@@ -2276,7 +2276,7 @@ export default function Analytics() {
   // de utils/score.ts::detailsCriteresScore (mêmes fonctions, mêmes
   // périmètres que la note), jamais une formule propre à l'affichage.
   const detailsSurvolCriteres: Record<(typeof CRITERES_SCORE)[number], string> = (() => {
-    const fmt = (v: number) => formaterMontant(Math.round(v));
+    const fmt = (v: number) => formaterEuros(Math.round(v));
     const d = detailsCriteresScore({
       enveloppes: objStore.enveloppes,
       epargneMois: objStore.epargneMois,
@@ -2289,7 +2289,7 @@ export default function Analytics() {
     const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? "s" : ""}`;
     return {
       budget: d.budget
-        ? `${fmt(d.budget.depense)} € dépensés sur ${fmt(d.budget.budget)} € de budget (${Math.round((d.budget.depense / d.budget.budget) * 100)} %) · note maximale tant que le total ne dépasse pas 100 %`
+        ? `${fmt(d.budget.depense)} dépensés sur ${fmt(d.budget.budget)} de budget (${Math.round((d.budget.depense / d.budget.budget) * 100)} %) · note maximale tant que le total ne dépasse pas 100 %`
         : "Aucune catégorie avec un budget ce mois",
       // Jours actifs comptés sur 90 jours, rapportés à min(90, ancienneté) :
       // libellé "sur N jours" = la base du calcul (note plafonnée à 100 %).
@@ -2299,7 +2299,7 @@ export default function Analytics() {
         ? `${pluriel(d.objectifs.nombre, "objectif")} suivi${d.objectifs.nombre > 1 ? "s" : ""} · Avancement moyen : ${Math.round(d.objectifs.avancementMoyen)} %`
         : "Aucun objectif en cours",
       stabilite: d.stabilite
-        ? `Moyenne des ${d.stabilite.nbMois} derniers mois : ${fmt(d.stabilite.moyenne)} € · Variation : ${Math.round(d.stabilite.variationPct)} % (plus elle est basse, meilleure est la note)`
+        ? `Moyenne des ${d.stabilite.nbMois} derniers mois : ${fmt(d.stabilite.moyenne)} · Variation : ${Math.round(d.stabilite.variationPct)} % (plus elle est basse, meilleure est la note)`
         : objStore.historiquesMois.length < 2
           ? "Il faut au moins 2 mois archivés pour mesurer la stabilité"
           : "Aucune dépense sur les derniers mois archivés : stabilité non mesurable",
@@ -2660,8 +2660,8 @@ export default function Analytics() {
       : pctEcartBalance < 5
         ? "Vous êtes à l'équilibre ce mois-ci"
         : balanceMontant > 0
-          ? `${membrePartenaire?.prenom || "Ton/ta partenaire"} te doit ${formaterMontant(Math.abs(balanceMontant))}€ ce mois-ci`
-          : `Tu dois ${formaterMontant(Math.abs(balanceMontant))}€ à ${membrePartenaire?.prenom || "ton/ta partenaire"} ce mois-ci`;
+          ? `${membrePartenaire?.prenom || "Ton/ta partenaire"} te doit ${formaterEuros(Math.abs(balanceMontant))} ce mois-ci`
+          : `Tu dois ${formaterEuros(Math.abs(balanceMontant))} à ${membrePartenaire?.prenom || "ton/ta partenaire"} ce mois-ci`;
 
   // RÈGLE : "remet la balance à zéro pour ce mois" est purement un effet
   // d'AFFICHAGE (cf. RÈGLE table append-only, migration
@@ -2675,7 +2675,7 @@ export default function Analytics() {
       balanceMontant > 0 ? membrePartenaire?.prenom || "Ton/ta partenaire" : "Tu";
     Alert.alert(
       "Marquer comme remboursé",
-      `Confirmer que ${quiRembourse} ${balanceMontant > 0 ? "a" : "as"} remboursé ${formaterMontant(montant)}€ ce mois-ci ?`,
+      `Confirmer que ${quiRembourse} ${balanceMontant > 0 ? "a" : "as"} remboursé ${formaterEuros(montant)} ce mois-ci ?`,
       [
         { text: "Annuler", style: "cancel" },
         {
@@ -2856,7 +2856,7 @@ export default function Analytics() {
       objStore.objectifs.map((o) => o.couleur),
     );
     await objStore.ajouterObjectif(
-      `Objectif ${Math.round(montantCibleInverseNum)}€`,
+      `Objectif ${formaterEuros(Math.round(montantCibleInverseNum))}`,
       montantCibleInverseNum,
       0,
       couleur,
@@ -2964,7 +2964,7 @@ export default function Analytics() {
       .sort((a, b) => b.depense - b.budget - (a.depense - a.budget))[0];
     if (pireDepassement) {
       leviers.push({
-        texte: `Réduire ${pireDepassement.nom} d'environ ${Math.round(pireDepassement.depense - pireDepassement.budget)}€/mois → pourrait améliorer ta note.`,
+        texte: `Réduire ${pireDepassement.nom} d'environ ${formaterEuros(Math.round(pireDepassement.depense - pireDepassement.budget))}/mois → pourrait améliorer ta note.`,
         categorieId: pireDepassement.id,
       });
     }
@@ -3803,7 +3803,7 @@ export default function Analytics() {
     if (!pireDepassementPartenaire) return [];
     return [
       {
-        texte: `Réduire ${pireDepassementPartenaire.nom} d'environ ${Math.round(pireDepassementPartenaire.depense - pireDepassementPartenaire.budget)}€/mois → pourrait améliorer son score.`,
+        texte: `Réduire ${pireDepassementPartenaire.nom} d'environ ${formaterEuros(Math.round(pireDepassementPartenaire.depense - pireDepassementPartenaire.budget))}/mois → pourrait améliorer son score.`,
       },
     ];
   })();
@@ -4013,7 +4013,7 @@ export default function Analytics() {
                 {delta > 0 ? "▲ " : "▼ "}
                 {comparaisonEnPourcentage
                   ? `${deltaPct > 0 ? "+" : ""}${deltaPct}%`
-                  : `${delta > 0 ? "+" : ""}${formaterMontant(delta)} €`}
+                  : `${formaterEuros(delta, { signe: true })}`}
               </Text>
             </TouchableOpacity>
           </View>
@@ -5133,7 +5133,7 @@ export default function Analytics() {
                   REVENUS COMBINÉS
                 </Text>
                 <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(revenusCombines)} €
+                  {formaterEuros(revenusCombines)}
                 </Text>
               </View>
               <View
@@ -5147,7 +5147,7 @@ export default function Analytics() {
                   DÉPENSES TOTALES (2 COMPTES)
                 </Text>
                 <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(depensesCombinees)} €
+                  {formaterEuros(depensesCombinees)}
                 </Text>
               </View>
             </View>
@@ -5232,7 +5232,7 @@ export default function Analytics() {
                   REVENUS TOTAUX
                 </Text>
                 <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(disponible)} €
+                  {formaterEuros(disponible)}
                 </Text>
               </View>
               <View
@@ -5246,7 +5246,7 @@ export default function Analytics() {
                   DÉPENSES TOTALES
                 </Text>
                 <Text style={[styles.kpiVal, { color: C.texte }]}>
-                  {formaterMontant(depenseMoisActuel)} €
+                  {formaterEuros(depenseMoisActuel)}
                 </Text>
               </View>
             </View>
@@ -5389,7 +5389,7 @@ export default function Analytics() {
                 >
                   {comparaisonEnPourcentage
                     ? `${deltaTotal > 0 ? "+" : ""}${deltaTotal}%`
-                    : `${deltaTotalEuros > 0 ? "+" : ""}${formaterMontant(deltaTotalEuros)} €`}
+                    : `${formaterEuros(deltaTotalEuros, { signe: true })}`}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -5411,7 +5411,7 @@ export default function Analytics() {
 
             {depenseMoisPrec > 0 && (
               <Text style={[styles.compareFooter, { color: C.texteMuted }]}>
-                Total ce mois : {formaterMontant(depenseMoisActuel)} € vs {formaterMontant(depenseMoisPrec)} € le
+                Total ce mois : {formaterEuros(depenseMoisActuel)} vs {formaterEuros(depenseMoisPrec)} le
                 mois dernier
               </Text>
             )}
@@ -5596,13 +5596,13 @@ export default function Analytics() {
                   <Text
                     style={[styles.balanceBarreMontant, { color: C.texte }]}
                   >
-                    Toi · {formaterMontant(contributionsCommunes.moiCommun)} €
+                    Toi · {formaterEuros(contributionsCommunes.moiCommun)}
                   </Text>
                   <Text
                     style={[styles.balanceBarreMontant, { color: C.texte }]}
                   >
                     {membrePartenaire?.prenom || "Partenaire"} ·{" "}
-                    {formaterMontant(contributionsCommunes.partenaireCommun)} €
+                    {formaterEuros(contributionsCommunes.partenaireCommun)}
                   </Text>
                 </View>
 
@@ -5801,7 +5801,7 @@ export default function Analytics() {
                     >
                       {depenseVsPrevuEnPourcentage
                         ? `${deltaPeriodePct > 0 ? "+" : ""}${deltaPeriodePct}%`
-                        : `${deltaPeriodeEuros > 0 ? "+" : ""}${formaterMontant(deltaPeriodeEuros)} €`}{" "}
+                        : `${formaterEuros(deltaPeriodeEuros, { signe: true })}`}{" "}
                       vs prévu
                     </Text>
                   </TouchableOpacity>
@@ -6202,7 +6202,7 @@ export default function Analytics() {
                         {dep.nom}
                       </Text>
                       <Text style={[styles.topMontant, { color: C.texte }]}>
-                        {formaterMontant(dep.montant)} €
+                        {formaterEuros(dep.montant)}
                       </Text>
                     </View>
                   ))}
@@ -6433,14 +6433,14 @@ export default function Analytics() {
     {
       cle: "revenus",
       libelle: "Revenus combinés",
-      valeur: `${formaterMontant(revenusCombines)} €`,
+      valeur: `${formaterEuros(revenusCombines)}`,
       accent: ACCENTS_KPI.teal,
       icone: "Banknote" as const,
     },
     {
       cle: "depenses",
       libelle: "Dépenses (2 comptes)",
-      valeur: `${formaterMontant(depensesCombinees)} €`,
+      valeur: `${formaterEuros(depensesCombinees)}`,
       accent: ACCENTS_KPI.rouge,
       icone: "Receipt" as const,
     },
@@ -6454,7 +6454,7 @@ export default function Analytics() {
     {
       cle: "communes",
       libelle: "Dépenses communes",
-      valeur: `${formaterMontant(contributionsCommunes.totalCommun)} €`,
+      valeur: `${formaterEuros(contributionsCommunes.totalCommun)}`,
       accent: ACCENTS_KPI.rouge,
       icone: "Receipt" as const,
     },
@@ -6637,7 +6637,7 @@ export default function Analytics() {
                   <Text
                     style={[styles.objectifStatMontant, { color: C.texteMuted }]}
                   >
-                    {formaterMontant(obj.actuel)} € / {formaterMontant(obj.cible)} €
+                    {formaterEuros(obj.actuel)} / {formaterEuros(obj.cible)}
                   </Text>
                   {obj.delta !== null && (
                     <Text
@@ -6647,7 +6647,7 @@ export default function Analytics() {
                       ]}
                     >
                       {obj.delta >= 0 ? "+" : ""}
-                      {formaterMontant(obj.delta)}€ vs mois dernier
+                      {formaterEuros(obj.delta)} vs mois dernier
                     </Text>
                   )}
                 </View>
@@ -7651,7 +7651,7 @@ export default function Analytics() {
                             titre="Épargne constante"
                             texte={
                               objStore.seuilEpargneConstante !== null
-                                ? `Le nombre de mois d'affilée où tu atteins ton seuil d'épargne personnalisé (actuellement ${formaterMontant(objStore.seuilEpargneConstante)}€).`
+                                ? `Le nombre de mois d'affilée où tu atteins ton seuil d'épargne personnalisé (actuellement ${formaterEuros(objStore.seuilEpargneConstante)}).`
                                 : "Le nombre de mois d'affilée où tu atteins ton seuil d'épargne personnalisé. Définis un seuil ci-dessous pour commencer à le suivre."
                             }
                           />
@@ -7832,7 +7832,7 @@ export default function Analytics() {
                             <Text
                               style={[styles.serieLien, { color: C.texteMuted }]}
                             >
-                              Seuil : {formaterMontant(objStore.seuilEpargneConstante ?? 0)} € · Modifier
+                              Seuil : {formaterEuros(objStore.seuilEpargneConstante ?? 0)} · Modifier
                             </Text>
                           </TouchableOpacity>
                         )}
@@ -8121,7 +8121,7 @@ export default function Analytics() {
                                     { color: C.texteMuted },
                                   ]}
                                 >
-                                  {formaterMontant(env.budget)} €
+                                  {formaterEuros(env.budget)}
                                 </Text>
                                 {sel && (
                                   <Ionicons
@@ -8145,7 +8145,7 @@ export default function Analytics() {
                                 { color: C.texte },
                               ]}
                             >
-                              Budget simulé : {Math.round(budgetSimule)} €
+                              Budget simulé : {formaterEuros(Math.round(budgetSimule))}
                             </Text>
                             <Text
                               style={[
@@ -8162,7 +8162,7 @@ export default function Analytics() {
                             >
                               {budgetSimule === budgetActuelSimule
                                 ? "= budget actuel"
-                                : `${budgetSimule > budgetActuelSimule ? "+" : ""}${Math.round(budgetSimule - budgetActuelSimule)} € vs actuel`}
+                                : `${formaterEuros(Math.round(budgetSimule - budgetActuelSimule), { signe: true })} vs actuel`}
                             </Text>
                           </View>
                           <SliderAnime
@@ -8235,7 +8235,7 @@ export default function Analytics() {
                                 ]}
                               >
                                 Ta moyenne d&apos;épargne actuelle est de{" "}
-                                {Math.round(epargneMoyenneMensuelle)}€/mois,
+                                {formaterEuros(Math.round(epargneMoyenneMensuelle))}/mois,
                                 calculée sur tes {pointsRecentsEpargne.length}{" "}
                                 derniers mois.
                               </Text>
@@ -8280,7 +8280,7 @@ export default function Analytics() {
                                   ]}
                                 >
                                   Ce changement représente{" "}
-                                  {formaterMontant(Math.abs(ecartMensuelSimule))}€ de{" "}
+                                  {formaterEuros(Math.abs(ecartMensuelSimule))} de{" "}
                                   {ecartMensuelSimule > 0 ? "plus" : "moins"}{" "}
                                   par mois sur cette catégorie.
                                 </Text>
@@ -8306,7 +8306,7 @@ export default function Analytics() {
                                   Sur {NB_MOIS_PROJECTION} mois, cela
                                   représente{" "}
                                   {impactTotal6MoisSimulation >= 0 ? "+" : ""}
-                                  {formaterMontant(impactTotal6MoisSimulation)}€ d&apos;épargne
+                                  {formaterEuros(impactTotal6MoisSimulation)} d&apos;épargne
                                   projetée.
                                 </Text>
                               </View>
@@ -8324,9 +8324,9 @@ export default function Analytics() {
                                     ? objectifPourSimulation && moisGagnesSimulation
                                       ? `Cela te permettrait d'atteindre ${objectifPourSimulation.nom} environ ${moisGagnesSimulation} mois plus tôt.`
                                       : !objectifPourSimulation
-                                        ? `Cela représente ${formaterMontant(Math.abs(impactTotal6MoisSimulation))}€ d'épargne supplémentaire sur ${NB_MOIS_PROJECTION} mois — de quoi démarrer un objectif ou constituer une réserve.`
-                                        : `Cette modification libère ${formaterMontant(ecartMensuelSimule)}€/mois sur cette catégorie.`
-                                    : `Cette modification coûte ${formaterMontant(Math.abs(ecartMensuelSimule))}€/mois de plus sur cette catégorie.`}
+                                        ? `Cela représente ${formaterEuros(Math.abs(impactTotal6MoisSimulation))} d'épargne supplémentaire sur ${NB_MOIS_PROJECTION} mois — de quoi démarrer un objectif ou constituer une réserve.`
+                                        : `Cette modification libère ${formaterEuros(ecartMensuelSimule)}/mois sur cette catégorie.`
+                                    : `Cette modification coûte ${formaterEuros(Math.abs(ecartMensuelSimule))}/mois de plus sur cette catégorie.`}
                                 </Text>
                                 <InfoBulle
                                   titre="Impact sur ton objectif"
@@ -8459,7 +8459,7 @@ export default function Analytics() {
                           style={[styles.serieExplicationTexte, { color: C.texte, marginTop: 10 }]}
                         >
                           Ton rythme d&apos;épargne actuel suffit déjà pour atteindre{" "}
-                          {formaterMontant(montantCibleInverseNum)}€ sur {periodeInverseMois} mois.
+                          {formaterEuros(montantCibleInverseNum)} sur {periodeInverseMois} mois.
                         </Text>
                       ) : (
                         <>
@@ -8469,7 +8469,7 @@ export default function Analytics() {
                               { color: C.texte, marginTop: 10, fontWeight: "700" },
                             ]}
                           >
-                            Il te manque environ {formaterMontant(manqueParMoisInverse)}€/mois.
+                            Il te manque environ {formaterEuros(manqueParMoisInverse)}/mois.
                           </Text>
                           {categorieInverseA && (
                             <Text
@@ -8479,7 +8479,7 @@ export default function Analytics() {
                               ]}
                             >
                               Option A : réduire {categorieInverseA.nom} de{" "}
-                              {formaterMontant(Math.min(manqueParMoisInverse, categorieInverseA.budget))}€
+                              {formaterEuros(Math.min(manqueParMoisInverse, categorieInverseA.budget))}
                             </Text>
                           )}
                           {categorieInverseB && (
@@ -8487,7 +8487,7 @@ export default function Analytics() {
                               style={[styles.serieExplicationTexte, { color: C.texteMuted }]}
                             >
                               Option B : réduire {categorieInverseB.nom} de{" "}
-                              {formaterMontant(Math.min(manqueParMoisInverse, categorieInverseB.budget))}€
+                              {formaterEuros(Math.min(manqueParMoisInverse, categorieInverseB.budget))}
                             </Text>
                           )}
                           {categoriesInverseCombinaison.length > 1 && (
@@ -8495,7 +8495,7 @@ export default function Analytics() {
                               style={[styles.serieExplicationTexte, { color: C.texteMuted }]}
                             >
                               Option C : combiner {categoriesInverseCombinaison.map((e) => e.nom).join(", ")}{" "}
-                              pour {formaterMontant(Math.min(manqueParMoisInverse, budgetVariableTotalInverse))}€ au total
+                              pour {formaterEuros(Math.min(manqueParMoisInverse, budgetVariableTotalInverse))} au total
                             </Text>
                           )}
                           {objStore.objectifs.filter(estObjectifEnCours).length === 0 && (
@@ -8540,7 +8540,7 @@ export default function Analytics() {
                             : "Aucune catégorie éligible"}
                         </Text>
                         <Text style={[styles.scenarioDetail, { color: C.texte }]}>
-                          Économie sur 12 mois : environ {formaterMontant(scenario.economie12Mois)}€
+                          Économie sur 12 mois : environ {formaterEuros(scenario.economie12Mois)}
                         </Text>
                         {scenario.moisGagnesScenario !== null && scenario.moisGagnesScenario > 0 && (
                           <Text style={[styles.scenarioDetail, { color: C.vertText }]}>
@@ -8922,15 +8922,15 @@ export default function Analytics() {
                   libelle: "Dépenses du mois",
                   accent: ACCENTS_KPI.rouge,
                   icone: "Receipt",
-                  valeur: `${formaterMontant(
+                  valeur: `${formaterEuros(
                     estDansUnEspace && vueActive === "partage"
                       ? depensesCombinees
                       : depenseMoisActuel,
-                  )} €`,
+                  )}`,
                   detail:
                     estDansUnEspace && vueActive === "partage"
                       ? "Vous deux"
-                      : `${depenseMoisActuel - depenseMoisPrec > 0 ? "+" : ""}${formaterMontant(depenseMoisActuel - depenseMoisPrec)} € vs mois dernier`,
+                      : `${formaterEuros(depenseMoisActuel - depenseMoisPrec, { signe: true })} vs mois dernier`,
                 },
                 // Balance du couple en vue partagée (mêmes conditions que
                 // blocBalancePartagee) ; taux d'épargne sinon (décision de
@@ -8951,7 +8951,7 @@ export default function Analytics() {
                       valeur:
                         pctEcartBalance < 5
                           ? "Équilibre"
-                          : `${formaterMontant(Math.abs(balanceMontant))} €`,
+                          : `${formaterEuros(Math.abs(balanceMontant))}`,
                       detail:
                         pctEcartBalance < 5
                           ? "Dépenses communes"
@@ -9242,10 +9242,9 @@ export default function Analytics() {
               </TouchableOpacity>
             </View>
             <Text style={[styles.detailFiltreSousTitre, { color: C.texteMuted }]}>
-              {labelPeriode} · Total {formaterMontant(
+              {labelPeriode} · Total {formaterEuros(
                 detailFiltreType === "prevu" ? totalPrevuPeriode : totalReelPeriode,
-              )}{" "}
-              €
+              )}
             </Text>
             <ScrollView
               style={styles.detailFiltreListe}
@@ -9266,7 +9265,7 @@ export default function Analytics() {
                     {c.nom}
                   </Text>
                   <Text style={[styles.detailFiltreMontant, { color: C.texte }]}>
-                    {formaterMontant(c.montant)} €
+                    {formaterEuros(c.montant)}
                   </Text>
                 </View>
               ))}
@@ -9336,7 +9335,7 @@ export default function Analytics() {
                     {l.moisLabel}
                   </Text>
                   <Text style={[styles.detailFiltreMontant, { color: C.texte }]}>
-                    {formaterMontant(l.montant)} €
+                    {formaterEuros(l.montant)}
                   </Text>
                 </View>
               ))}
@@ -9416,19 +9415,19 @@ function texteExplicationSerie(
   if (serie.type === "epargne-croissante") {
     if (donnees.epargneMoisPrec === null) return null;
     return continueSerie
-      ? `Ce mois-ci : ton épargne (${formaterMontant(donnees.epargneMois)}€) dépasse celle du mois dernier (${formaterMontant(donnees.epargneMoisPrec)}€) — la série continue.`
-      : `Ce mois-ci : ton épargne (${formaterMontant(donnees.epargneMois)}€) n'a pas dépassé celle du mois dernier (${formaterMontant(donnees.epargneMoisPrec)}€) — la série est repartie à zéro.`;
+      ? `Ce mois-ci : ton épargne (${formaterEuros(donnees.epargneMois)}) dépasse celle du mois dernier (${formaterEuros(donnees.epargneMoisPrec)}) — la série continue.`
+      : `Ce mois-ci : ton épargne (${formaterEuros(donnees.epargneMois)}) n'a pas dépassé celle du mois dernier (${formaterEuros(donnees.epargneMoisPrec)}) — la série est repartie à zéro.`;
   }
   if (serie.type === "budget-respecte") {
     if (donnees.budgetMoisActuel <= 0) return null;
     return continueSerie
-      ? `Ce mois-ci : tu as dépensé ${formaterMontant(donnees.depenseMoisActuel)}€ sur un budget de ${formaterMontant(donnees.budgetMoisActuel)}€ — la série continue.`
-      : `Ce mois-ci : tu as dépassé ton budget (${formaterMontant(donnees.depenseMoisActuel)}€ pour ${formaterMontant(donnees.budgetMoisActuel)}€ prévus) — la série est repartie à zéro.`;
+      ? `Ce mois-ci : tu as dépensé ${formaterEuros(donnees.depenseMoisActuel)} sur un budget de ${formaterEuros(donnees.budgetMoisActuel)} — la série continue.`
+      : `Ce mois-ci : tu as dépassé ton budget (${formaterEuros(donnees.depenseMoisActuel)} pour ${formaterEuros(donnees.budgetMoisActuel)} prévus) — la série est repartie à zéro.`;
   }
   if (donnees.seuilEpargneConstante === null) return null;
   return continueSerie
-    ? `Ce mois-ci : ton épargne (${formaterMontant(donnees.epargneMois)}€) atteint ton seuil de ${formaterMontant(donnees.seuilEpargneConstante)}€ — la série continue.`
-    : `Ce mois-ci : ton épargne (${formaterMontant(donnees.epargneMois)}€) est sous ton seuil de ${formaterMontant(donnees.seuilEpargneConstante)}€ — la série est repartie à zéro.`;
+    ? `Ce mois-ci : ton épargne (${formaterEuros(donnees.epargneMois)}) atteint ton seuil de ${formaterEuros(donnees.seuilEpargneConstante)} — la série continue.`
+    : `Ce mois-ci : ton épargne (${formaterEuros(donnees.epargneMois)}) est sous ton seuil de ${formaterEuros(donnees.seuilEpargneConstante)} — la série est repartie à zéro.`;
 }
 
 function couleurScoreTeinte(

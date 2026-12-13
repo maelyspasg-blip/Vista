@@ -68,7 +68,7 @@ export const CALCULS_DOC: PageCalculs[] = [
           "Le total épargné ce mois-ci, versements manuels et versements automatiques de tes objectifs récurrents confondus.",
       },
       {
-        titre: "{X}€ de dépenses non catégorisées",
+        titre: "{X} € de dépenses non catégorisées",
         explication:
           "Somme des événements financiers du Planning qui n'ont aucune catégorie liée, dont la date est déjà passée et tombe dans le mois en cours.",
       },

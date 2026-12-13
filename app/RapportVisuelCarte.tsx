@@ -4,6 +4,7 @@ import type { MotCleScore, ScoreSante } from "../utils/score";
 import { CategorieResumeVisuel, ResumeVisuel } from "../utils/rapportVisuel";
 import { Text } from "./Texte";
 import { COULEURS, useTheme } from "./ThemeContext";
+import { formaterEuros } from "../utils/montant";
 
 function couleurMotTeinte(mot: MotCleScore, C: typeof COULEURS.clair): string {
   if (mot === "Solide") return C.vertLight;
@@ -54,7 +55,7 @@ function LigneCategorie({
           </Text>
         </View>
         <Text style={[styles.valeurCategorie, { color: couleurTexte }]}>
-          {Math.round(montant)} € · {Math.round(pourcentage)}%
+          {formaterEuros(Math.round(montant))} · {Math.round(pourcentage)}%
         </Text>
       </View>
       <View style={[styles.barreFond, { backgroundColor: couleurTexteMuted + "22" }]}>
@@ -76,7 +77,7 @@ function LigneCategorie({
               style={[styles.sousTransactionTexte, { color: couleurTexteMuted }]}
               numberOfLines={1}
             >
-              {t.nom ?? "—"} · {Math.round(typeof t.montant === "number" ? t.montant : 0)} €
+              {t.nom ?? "—"} · {formaterEuros(Math.round(typeof t.montant === "number" ? t.montant : 0))}
             </Text>
           ))}
         </View>
@@ -103,19 +104,19 @@ export const RapportVisuelCarte = forwardRef<View, {
         <View style={[styles.tuile, { backgroundColor: C.fondSecondaire }]}>
           <Text style={[styles.tuileLabel, { color: C.texteMuted }]}>Dépensé</Text>
           <Text style={[styles.tuileValeur, { color: C.texte }]}>
-            {Math.round(resume.totalDepense)} €
+            {formaterEuros(Math.round(resume.totalDepense))}
           </Text>
         </View>
         <View style={[styles.tuile, { backgroundColor: C.fondSecondaire }]}>
           <Text style={[styles.tuileLabel, { color: C.texteMuted }]}>Épargné</Text>
           <Text style={[styles.tuileValeur, { color: C.vertText }]}>
-            {Math.round(resume.totalEpargne)} €
+            {formaterEuros(Math.round(resume.totalEpargne))}
           </Text>
         </View>
         <View style={[styles.tuile, { backgroundColor: C.fondSecondaire }]}>
           <Text style={[styles.tuileLabel, { color: C.texteMuted }]}>Reçu</Text>
           <Text style={[styles.tuileValeur, { color: C.vertText }]}>
-            {Math.round(resume.totalRecu)} €
+            {formaterEuros(Math.round(resume.totalRecu))}
           </Text>
         </View>
       </View>

@@ -1,4 +1,4 @@
-import { formaterMontant } from "./montant";
+import { formaterEuros } from "./montant";
 
 export type EnveloppeSerie = {
   depense: number;
@@ -161,7 +161,7 @@ export function calculerSeries(donnees: DonneesSeries): Serie[] {
       "epargne-constante",
       "Épargne constante",
       seuil !== null
-        ? `Mois consécutifs où l'épargne a atteint ${formaterMontant(seuil)} €.`
+        ? `Mois consécutifs où l'épargne a atteint ${formaterEuros(seuil)}.`
         : "Définis un seuil pour suivre cette série.",
       epargneConstanteParMois,
     ),

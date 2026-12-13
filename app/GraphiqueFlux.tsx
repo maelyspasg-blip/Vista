@@ -3,7 +3,7 @@ import { Animated, Dimensions, StyleSheet, Text, TouchableOpacity, View } from "
 import { COULEUR_AUTRE } from "../utils/regroupementCategories";
 import Svg, { Path, Rect } from "react-native-svg";
 import { dureeAnimation } from "./AccessibiliteContext";
-import { formaterMontant } from "../utils/montant";
+import { formaterMontant, formaterEuros } from "../utils/montant";
 import { COULEURS } from "./ThemeContext";
 
 // ============================================================================
@@ -1306,7 +1306,7 @@ export function GraphiqueFlux({
             const texteMontant =
               estColonneCategories && modeAffichage === "pct"
                 ? `${pct}%`
-                : `${formaterMontant(noeud.montant)} €`;
+                : `${formaterEuros(noeud.montant)}`;
             return (
               <TouchableOpacity
                 key={`hit-${colIndex}-${noeud.id}`}
@@ -1386,7 +1386,7 @@ export function GraphiqueFlux({
                   {n.label}
                 </Text>
                 <Text style={[styles.detailAutresValeur, { color: C.texteMuted }]}>
-                  {formaterMontant(n.montant)} €{" · "}
+                  {formaterEuros(n.montant)}{" · "}
                   {totalColonneSelection > 0
                     ? Math.round((n.montant / totalColonneSelection) * 100)
                     : 0}
@@ -1405,7 +1405,7 @@ export function GraphiqueFlux({
             <View style={{ flex: 1 }}>
               <Text style={[styles.detailNom, { color: C.texte }]}>{noeudSelectionne.noeud.label}</Text>
               <Text style={[styles.detailValeur, { color: C.texteMuted }]}>
-                {formaterMontant(noeudSelectionne.noeud.montant)} € ·{" "}
+                {formaterEuros(noeudSelectionne.noeud.montant)} ·{" "}
                 {totalColonneSelection > 0
                   ? Math.round((noeudSelectionne.noeud.montant / totalColonneSelection) * 100)
                   : 0}

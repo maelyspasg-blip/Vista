@@ -86,7 +86,7 @@ export function projectionObjectif(
     if (echeancePassee && !verseCeMois && manque > 0) {
       return {
         etat: "en-retard",
-        texte: `Il te faut ${formater(manque)} € de plus ce mois pour rester dans les temps`,
+        texte: `Il te faut ${formater(manque)}\u00A0€ de plus ce mois pour rester dans les temps`,
       };
     }
   }

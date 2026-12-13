@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
-import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
+import { arrondirMontant, formaterEuros, formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
 import {
   calculerScoreSante,
   LIBELLES_CRITERES_SCORE,
@@ -422,7 +422,7 @@ function DonutChart({
               {survole.nom ?? ""}
             </Text>
             <Text style={{ fontSize: 20, fontWeight: "800", color: survole.couleur }}>
-              {formaterMontant(survole.valeur)} €
+              {formaterEuros(survole.valeur)}
             </Text>
             <Text style={{ fontSize: 12, color: C.texteMuted }}>
               {Math.round((survole.valeur / total) * 100)} %
@@ -431,7 +431,7 @@ function DonutChart({
         ) : (
           <>
             <Text style={{ fontSize: 19, fontWeight: "700", color: C.texte }}>
-              {formaterMontant(total)} €
+              {formaterEuros(total)}
             </Text>
             <Text style={{ fontSize: 11, color: C.texteMuted }}>dépensé</Text>
           </>
@@ -1062,9 +1062,9 @@ export default function Dashboard() {
   });
   const lignePrecisionHero =
     aRecevoirDetailHero.length === 1
-      ? `En comptant ${aRecevoirDetailHero[0].nom} du ${formaterDateLongue(aRecevoirDetailHero[0].dateFixe)} (+${formaterMontant(aRecevoirDetailHero[0].montant)} €)`
+      ? `En comptant ${aRecevoirDetailHero[0].nom} du ${formaterDateLongue(aRecevoirDetailHero[0].dateFixe)} (+${formaterEuros(aRecevoirDetailHero[0].montant)})`
       : aRecevoirDetailHero.length > 1
-        ? `En comptant ${formaterMontant(aRecevoirCeMoisHero)} € à recevoir ce mois-ci`
+        ? `En comptant ${formaterEuros(aRecevoirCeMoisHero)} à recevoir ce mois-ci`
         : null;
   // Delta "vs mois dernier" du hero : comparé à la MÊME formule rejouée sur
   // le snapshot (calculerResteHeroArchive, prévu non dépensé compris) —
@@ -1134,9 +1134,9 @@ export default function Dashboard() {
   // Bureau web (2026-11-29) : infobulles des tuiles KPI — 3 lignes tirées
   // des MÊMES variables que les tuiles (aucune formule parallèle).
   // Taux de consommation = déjà dépensé / revenus déjà reçus ce mois.
-  const signeMontant = (v: number) => `${v > 0 ? "+" : ""}${formaterMontant(v)} €`;
+  const signeMontant = (v: number) => `${formaterEuros(v, { signe: true })}`;
   const infobulleResteBureau = [
-    `Projection fin de mois : ${formaterMontant(resteEstimeHero)} €`,
+    `Projection fin de mois : ${formaterEuros(resteEstimeHero)}`,
     recuCeMoisHero > 0
       ? `Taux de consommation : ${Math.round((totalDepenseEnveloppes / recuCeMoisHero) * 100)} % des revenus reçus`
       : "Taux de consommation : aucun revenu reçu ce mois",
@@ -1264,11 +1264,11 @@ export default function Dashboard() {
   const lecture =
     resteEstimeHero >= 0
       ? {
-          texte: `Il te restera environ ${Math.round(resteEstimeHero)}€ à la fin du mois si tu continues comme ça.`,
+          texte: `Il te restera environ ${formaterEuros(Math.round(resteEstimeHero))} à la fin du mois si tu continues comme ça.`,
           couleurTexte: "#D2F5E5",
         }
       : {
-          texte: `Si tu continues comme ça, tu risques d'être à environ ${Math.round(Math.abs(resteEstimeHero))}€ de dépassement en fin de mois.`,
+          texte: `Si tu continues comme ça, tu risques d'être à environ ${formaterEuros(Math.round(Math.abs(resteEstimeHero)))} de dépassement en fin de mois.`,
           couleurTexte: "#FFD2D2",
         };
 
@@ -1646,7 +1646,7 @@ export default function Dashboard() {
     const total = txs.reduce((acc, t) => acc + t.montant, 0);
     Alert.alert(
       "Supprimer aussi les dépenses ?",
-      `${txs.length} dépense${txs.length > 1 ? "s" : ""} de ce mois (${formaterMontant(total)} €) ser${txs.length > 1 ? "ont" : "a"} définitivement supprimée${txs.length > 1 ? "s" : ""}, avec la catégorie « ${cible.nom} ». Cette action est irréversible.`,
+      `${txs.length} dépense${txs.length > 1 ? "s" : ""} de ce mois (${formaterEuros(total)}) ser${txs.length > 1 ? "ont" : "a"} définitivement supprimée${txs.length > 1 ? "s" : ""}, avec la catégorie « ${cible.nom} ». Cette action est irréversible.`,
       [
         { text: "Annuler", style: "cancel" },
         {
@@ -1950,7 +1950,7 @@ export default function Dashboard() {
   );
   // Arrondi au centime (revue du 2026-10-10) : une soustraction de
   // décimaux pouvait préremplir "100.04999999999998".
-  const epargneLibreActuelle = formaterMontant(
+  const epargneLibreActuelle = arrondirMontant(
     Math.max(0, objStore.epargneMois - versementsObjectifsDuMois),
   );
   const ouvrirModalEpargne = () => {
@@ -1966,7 +1966,7 @@ export default function Dashboard() {
   // modifié le montant voit "Créer mon compte" au lieu d'un enregistrement ;
   // il garde l'accès en lecture à son épargne et ses objectifs.
   const sauvegarderEtFermerEpargne = () => {
-    const nouvelleEpargneLibre = formaterMontant(parseMontant(epargneTemp) || 0);
+    const nouvelleEpargneLibre = arrondirMontant(parseMontant(epargneTemp) || 0);
     setModalEpargneVisible(false);
     // Changement réel de l'épargne LIBRE seulement (cf. RÈGLE ci-dessus) —
     // comparer au total réécrirait sinon un total < versements (cas P013)
@@ -1974,7 +1974,7 @@ export default function Dashboard() {
     if (nouvelleEpargneLibre === epargneLibreActuelle) return;
     if (bloquerSiInvite(isGuest, router)) return;
     objStore.modifierEpargneMois(
-      formaterMontant(nouvelleEpargneLibre + versementsObjectifsDuMois),
+      arrondirMontant(nouvelleEpargneLibre + versementsObjectifsDuMois),
     );
   };
 
@@ -2329,9 +2329,9 @@ export default function Dashboard() {
                   pas encore reçu), jamais une jauge "1920 € / 1920 €". */}
               {env.type === "Entrée"
                 ? env.depense !== 0
-                  ? `+${formaterMontant(env.depense)} €`
-                  : `${formaterMontant(env.budget)} € prévus`
-                : `${formaterMontant(env.depense)} € / ${formaterMontant(env.budget)} €`}
+                  ? `+${formaterEuros(env.depense)}`
+                  : `${formaterEuros(env.budget)} prévus`
+                : `${formaterEuros(env.depense)} / ${formaterEuros(env.budget)}`}
             </Text>
           )}
         </View>
@@ -2517,7 +2517,7 @@ export default function Dashboard() {
                   >
                     {deltaRestePourcentage && pctDeltaReste !== null
                       ? `${pctDeltaReste > 0 ? "+" : ""}${pctDeltaReste.toFixed(0)} %`
-                      : `${deltaReste > 0 ? "+" : ""}${formaterMontant(deltaReste)} €`}
+                      : `${formaterEuros(deltaReste, { signe: true })}`}
                     {" vs mois dernier"}
                   </Text>
                 </TouchableOpacity>
@@ -2617,7 +2617,7 @@ export default function Dashboard() {
                   },
                 ]}
               >
-                Dépensé {formaterMontant(totalDepenseEnveloppes)}€
+                Dépensé {formaterEuros(totalDepenseEnveloppes)}
               </Text>
             </View>
             {epargneMoisAffiche > 0 && (
@@ -2638,7 +2638,7 @@ export default function Dashboard() {
                     },
                   ]}
                 >
-                  Argent immobilisé {formaterMontant(epargneMoisAffiche)}€
+                  Argent immobilisé {formaterEuros(epargneMoisAffiche)}
                 </Text>
                 <Ionicons
                   name={argentImmobiliseOuvert ? "chevron-up" : "chevron-down"}
@@ -2661,7 +2661,7 @@ export default function Dashboard() {
                     },
                   ]}
                 >
-                  Épargne {formaterMontant(epargneGenerique)}€
+                  Épargne {formaterEuros(epargneGenerique)}
                 </Text>
               </View>
             )}
@@ -2679,7 +2679,7 @@ export default function Dashboard() {
                     },
                   ]}
                 >
-                  Objectifs {formaterMontant(contributionObjectifsAffichee)}€
+                  Objectifs {formaterEuros(contributionObjectifsAffichee)}
                 </Text>
               </View>
             )}
@@ -2704,7 +2704,7 @@ export default function Dashboard() {
                     },
                   ]}
                 >
-                  Dépense prévue {formaterMontant(totalDepensePrevue)}€
+                  Dépense prévue {formaterEuros(totalDepensePrevue)}
                 </Text>
               </View>
             )}
@@ -2857,7 +2857,7 @@ export default function Dashboard() {
                 { color: theme === "sombre" ? C.peachText : C.texte },
               ]}
             >
-              {formaterMontant(disponibleEffectif)} €
+              {formaterEuros(disponibleEffectif)}
             </Text>
 
             {entreesBudgetTriees.length > 0 && (
@@ -2894,7 +2894,7 @@ export default function Dashboard() {
                             ]}
                           >
                             {recue ? "+" : ""}
-                            {formaterMontant(recue ? e.depense : e.budget)}€
+                            {formaterEuros(recue ? e.depense : e.budget)}
                             {e.dateFixe
                               ? ` · ${recue ? "reçu" : "à venir"} ${formaterDateLongue(e.dateFixe)}`
                               : ""}
@@ -3002,7 +3002,7 @@ export default function Dashboard() {
             </Text>
           </View>
           <Text style={[styles.epargneMontantAffiche, { color: C.accent }]}>
-            {formaterMontant(objStore.epargneMois)} €
+            {formaterEuros(objStore.epargneMois)}
           </Text>
         </TouchableOpacity>
         </SurvolBureau>
@@ -3370,7 +3370,7 @@ export default function Dashboard() {
               {
                 cle: "reste",
                 libelle: "Reste estimé",
-                valeur: `${formaterMontant(resteEstimeHero)} €`,
+                valeur: `${formaterEuros(resteEstimeHero)}`,
                 // Teal ; rouge si le reste estimé est négatif (dépassement).
                 accent: resteEstimeHero < 0 ? ACCENTS_KPI.rouge : ACCENTS_KPI.teal,
                 icone: "TrendingUp",
@@ -3379,7 +3379,7 @@ export default function Dashboard() {
                 libelleAccessible: "Reste estimé — mettre en évidence la barre de progression",
                 detail:
                   deltaReste !== null
-                    ? `${deltaReste > 0 ? "+" : ""}${formaterMontant(deltaReste)} € vs mois dernier`
+                    ? `${formaterEuros(deltaReste, { signe: true })} vs mois dernier`
                     : "Fin de mois",
               },
               // "Dépenses du mois" et "Économies" retirées (2026-11-28) :
@@ -3494,7 +3494,7 @@ export default function Dashboard() {
                 { color: C.texteMuted },
               ]}
             >
-              {formaterMontant(depensesNonCategorisees)}€ de dépenses non catégorisées
+              {formaterEuros(depensesNonCategorisees)} de dépenses non catégorisées
             </Text>
           </TouchableOpacity>
         )}
@@ -5118,7 +5118,7 @@ export default function Dashboard() {
                     </View>
                     {versementsObjectifsDuMois > 0 && (
                       <Text style={[styles.messageMoisPasse, { color: C.texteMuted }]}>
-                        + {formaterMontant(versementsObjectifsDuMois)} € versés à tes
+                        + {formaterEuros(versementsObjectifsDuMois)} versés à tes
                         objectifs ce mois-ci, comptés en plus.
                       </Text>
                     )}
@@ -5208,7 +5208,7 @@ export default function Dashboard() {
                               { color: obj.couleur },
                             ]}
                           >
-                            {formaterMontant(obj.actuel)} € / {formaterMontant(obj.cible)} €
+                            {formaterEuros(obj.actuel)} / {formaterEuros(obj.cible)}
                           </Text>
                           <BarreProgression
                             pourcentage={pct}
@@ -5310,7 +5310,7 @@ export default function Dashboard() {
                                     { color: obj.couleur },
                                   ]}
                                 >
-                                  {formaterMontant(obj.actuel)} € / {formaterMontant(obj.cible)} €
+                                  {formaterEuros(obj.actuel)} / {formaterEuros(obj.cible)}
                                 </Text>
                                 <BarreProgression
                                   pourcentage={pct}

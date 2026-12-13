@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Animated } from "react-native";
 import { dureeAnimation, useAccessibilite } from "./AccessibiliteContext";
 import { Text } from "./Texte";
+import { ESPACE_INSECABLE, formaterMontant } from "../utils/montant";
 
 // Un gros montant qui défile de son ancienne à sa nouvelle valeur au lieu de
 // changer d'un coup. `style` est passé tel quel au Text (mêmes styles que
 // n'importe quel autre montant affiché dans l'app).
 export function NombreAnime({
   valeur,
-  suffixe = " €",
+  suffixe = `${ESPACE_INSECABLE}€`,
   style,
 }: {
   valeur: number;
@@ -33,7 +34,7 @@ export function NombreAnime({
 
   return (
     <Text style={style}>
-      {affiche}
+      {formaterMontant(affiche)}
       {suffixe}
     </Text>
   );

@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import { entreesBudgetDuMois } from "./budget";
-import { formaterMontant } from "./montant";
+import { arrondirMontant } from "./montant";
 
 export const MOIS_LABELS = [
   "Janvier",
@@ -291,11 +291,11 @@ function feuilleResume(donnees: DonneesExport, periode: PeriodeExport) {
     const entrees = disponible;
     lignes.push([
       label,
-      formaterMontant(depenses),
-      formaterMontant(entrees),
-      formaterMontant(entrees - depenses),
-      formaterMontant(epargne),
-      formaterMontant(disponible),
+      arrondirMontant(depenses),
+      arrondirMontant(entrees),
+      arrondirMontant(entrees - depenses),
+      arrondirMontant(epargne),
+      arrondirMontant(disponible),
     ]);
   });
 
@@ -335,7 +335,7 @@ function feuilleMatriceCategories(
       const valeurs = envsParMois.map((envs) => {
         if (!envs) return "";
         const cat = envs.find((e) => e.id === id);
-        return formaterMontant(cat ? cat.depense : 0);
+        return arrondirMontant(cat ? cat.depense : 0);
       });
       const valeursNum = valeurs.filter(
         (v): v is number => typeof v === "number",
@@ -350,7 +350,7 @@ function feuilleMatriceCategories(
     .sort((a, b) => b.total - a.total);
 
   lignesCategories.forEach(({ nom, valeurs, total, moyenne }) => {
-    lignes.push([nom, ...valeurs, formaterMontant(total), moyenne]);
+    lignes.push([nom, ...valeurs, arrondirMontant(total), moyenne]);
   });
 
   if (lignesCategories.length === 0) {
@@ -433,8 +433,8 @@ function feuilleTransactionsDetaillees(
     lignes.push([
       cat.nom,
       cat.type,
-      formaterMontant(cat.budget),
-      formaterMontant(cat.depense),
+      arrondirMontant(cat.budget),
+      arrondirMontant(cat.depense),
       "",
       "",
       "",
@@ -455,7 +455,7 @@ function feuilleTransactionsDetaillees(
       ]);
     } else {
       transactions.forEach((t) => {
-        lignes.push([cat.nom, "", "", "", t.nom, formaterMontant(t.montant), t.date]);
+        lignes.push([cat.nom, "", "", "", t.nom, arrondirMontant(t.montant), t.date]);
       });
     }
   });
@@ -486,7 +486,7 @@ function feuilleResumeParMois(donnees: DonneesExport, periode: PeriodeExport) {
       return;
     }
     categoriesTriees.forEach((cat) => {
-      lignes.push([label, cat.nom, cat.type, formaterMontant(cat.depense)]);
+      lignes.push([label, cat.nom, cat.type, arrondirMontant(cat.depense)]);
     });
   });
 

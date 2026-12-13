@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
+import { parseMontant, sanitizeMontantInput, formaterEuros } from "../../utils/montant";
 import {
   useFocusEffect,
   useLocalSearchParams,
@@ -1263,7 +1263,7 @@ export default function Planning() {
       });
       d.setDate(d.getDate() + 1);
     }
-    return [`Solde prévu : ${solde > 0 ? "+" : ""}${formaterMontant(solde)} €`, ligneNb];
+    return [`Solde prévu : ${formaterEuros(solde, { signe: true })}`, ligneNb];
   };
   const lignesSurvolJourMois = survolJourMois
     ? infobulleJourMois(survolJourMois.date, survolJourMois.maintenant)
@@ -2481,7 +2481,7 @@ export default function Planning() {
                               affichée toute-la-journée (Fixe, objectif,
                               jour férié...). */}
                           {ev.id.startsWith("entree_") ? "+" : ""}
-                          {formaterMontant(ev.montant)}€
+                          {formaterEuros(ev.montant)}
                         </Text>
                       )}
                     </TouchableOpacity>
@@ -2694,7 +2694,7 @@ export default function Planning() {
                                   ]}
                                 >
                                   <Text style={styles.badgeFinancierTexte}>
-                                    {formaterMontant(ev.montant ?? 0)}€
+                                    {formaterEuros(ev.montant ?? 0)}
                                   </Text>
                                 </View>
                               )}

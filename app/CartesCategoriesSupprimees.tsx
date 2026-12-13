@@ -1,7 +1,7 @@
 import { StyleSheet, View } from "react-native";
 import { estSupprimeeCeMois } from "../utils/budget";
 import { estDansMois } from "../utils/exportExcel";
-import { formaterMontant } from "../utils/montant";
+import { formaterEuros } from "../utils/montant";
 import { parseDateFixeLocale, useObjectifs } from "./store";
 import { Text } from "./Texte";
 import { useTheme } from "./ThemeContext";
@@ -82,7 +82,7 @@ export function CartesCategoriesSupprimees({
                 </View>
               </View>
               <Text style={[styles.montant, { color: env.couleur }]}>
-                {formaterMontant(env.depense)} €
+                {formaterEuros(env.depense)}
               </Text>
             </View>
             {lignes.length > 0 && (
@@ -101,7 +101,7 @@ export function CartesCategoriesSupprimees({
                       </Text>
                     </View>
                     <Text style={[styles.ligneMontant, { color: C.texteMuted }]}>
-                      - {formaterMontant(ligne.montant)} €
+                      - {formaterEuros(ligne.montant)}
                     </Text>
                   </View>
                 ))}

@@ -4,7 +4,7 @@ import Pencil from "lucide-react-native/icons/pencil";
 import { Text } from "../app/Texte";
 import { useTheme } from "../app/ThemeContext";
 import { estFixePayee } from "./MontantFixe";
-import { formaterMontant } from "../utils/montant";
+import { formaterEuros } from "../utils/montant";
 import { parseDateFixeLocale } from "../utils/dateOnly";
 import {
   ICONE_ENVELOPPE_PAR_DEFAUT,
@@ -140,7 +140,7 @@ export function EnTetePilule({
     const payee = estFixePayee({ payee: donnees.payee, depense, budget });
     const valeur = payee && depense > 0 ? depense : budget;
     if (payee) {
-      montant = `✓ ${formaterMontant(valeur)} €`;
+      montant = `✓ ${formaterEuros(valeur)}`;
       couleurMontant = VERT_PILULE;
     } else {
       const d = donnees.dateFixe ? parseDateFixeLocale(donnees.dateFixe) : null;
@@ -148,18 +148,18 @@ export function EnTetePilule({
         d && !Number.isNaN(d.getTime())
           ? d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })
           : null;
-      montant = `${formaterMontant(valeur)} €${date ? ` · le ${date}` : " prévus"}`;
+      montant = `${formaterEuros(valeur)}${date ? ` · le ${date}` : " prévus"}`;
       couleurMontant = C.texteMuted;
     }
   } else if (type === "Entrée") {
-    montant = depense !== 0 ? `+${formaterMontant(depense)} €` : `${formaterMontant(budget)} € prévus`;
+    montant = depense !== 0 ? `+${formaterEuros(depense)}` : `${formaterEuros(budget)} prévus`;
     couleurMontant = depense !== 0 ? VERT_PILULE : C.texteMuted;
   } else {
     const pct = budget > 0 ? Math.round((depense / budget) * 100) : null;
     montant =
       budget > 0
-        ? `${formaterMontant(depense)} € / ${formaterMontant(budget)} €`
-        : `${formaterMontant(depense)} €`;
+        ? `${formaterEuros(depense)} / ${formaterEuros(budget)}`
+        : `${formaterEuros(depense)}`;
     couleurMontant = pct !== null ? couleurSelonPourcentage(pct) : C.texte;
     pctTexte = pct !== null ? `${pct} %` : null;
     progression = pct;
