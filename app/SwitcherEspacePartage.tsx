@@ -51,7 +51,7 @@ export function SwitcherEspacePartage() {
       if (!dejaVu) {
         Alert.alert(
           "Fusion des catégories",
-          'Pour que vos catégories se fusionnent automatiquement, assurez-vous qu\'elles portent le même nom. Ex : si tu as "Courses" et ton/ta partenaire "Alimentation", elles apparaîtront séparément.',
+          'Pour que tes catégories et les siennes se fusionnent automatiquement, vérifie qu\'elles portent le même nom. Ex : si tu as "Courses" et ton/ta partenaire "Alimentation", elles apparaîtront séparément.',
         );
         await AsyncStorage.setItem(cle, "1");
       }

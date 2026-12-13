@@ -335,7 +335,7 @@ export default function Profil() {
             {
               id: "profil_espace",
               texte:
-                "Invite ton partenaire pour gérer votre budget à deux. Un simple code suffit pour lier vos comptes.",
+                "Invite ton/ta partenaire pour gérer ton budget à deux. Un simple code suffit pour lier ton compte au sien.",
               onAfficher: () => faireDefilerVersSectionProfil("profil_espace"),
             },
           ]
@@ -598,7 +598,7 @@ export default function Profil() {
     if (bloquerSiInvite(isGuest, router)) return;
     Alert.alert(
       "Espace partagé",
-      "Créez ou rejoignez un espace pour gérer votre budget à deux.",
+      "Crée ou rejoins un espace pour gérer ton budget à deux.",
       [
         { text: "Annuler", style: "cancel" },
         { text: "Continuer", onPress: () => ouvrirModalEspacePartage() },
@@ -752,7 +752,7 @@ export default function Profil() {
       apercu.prenomCreateur
         ? `Rejoindre l'espace de ${apercu.prenomCreateur} ?`
         : "Rejoindre cet espace partagé ?",
-      "Vous pourrez gérer votre budget ensemble.",
+      "Tu pourras gérer ton budget à deux.",
       [
         { text: "Annuler", style: "cancel" },
         { text: "Rejoindre", onPress: () => confirmerJonctionEspace(code) },
@@ -1688,7 +1688,7 @@ export default function Profil() {
                   Partage ton budget à deux
                 </Text>
                 <Text style={[styles.switchSub, { color: C.texteMuted }]}>
-                  Crée ou rejoins un espace partagé pour suivre vos dépenses
+                  Crée ou rejoins un espace partagé pour suivre les dépenses
                   communes.
                 </Text>
               </TouchableOpacity>
@@ -2039,7 +2039,7 @@ export default function Profil() {
               onPress={() =>
                 Alert.alert(
                   "Gérer mon abonnement",
-                  "Votre abonnement Premium est géré par l'App Store. Pour le résilier : ouvrez Réglages > [votre nom] > Abonnements, sélectionnez Vista, puis appuyez sur \"Annuler l'abonnement\". L'accès Premium reste actif jusqu'à la fin de la période déjà payée.",
+                  "Ton abonnement Premium est géré par l'App Store. Pour le résilier : ouvre Réglages > [ton nom] > Abonnements, sélectionne Vista, puis appuie sur \"Annuler l'abonnement\". L'accès Premium reste actif jusqu'à la fin de la période déjà payée.",
                   [{ text: "Compris" }],
                 )
               }

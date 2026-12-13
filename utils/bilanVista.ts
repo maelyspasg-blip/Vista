@@ -11,7 +11,7 @@ import { Enveloppe, SnapshotEnveloppe, SnapshotMois, Transaction } from "../app/
 import { margeMoisArchive } from "./budget";
 import { validerConseil } from "./conseils";
 
-// === "Flux de votre argent" — analyse automatique de la période sélectionnée ===
+// === "Flux de ton argent" — analyse automatique de la période sélectionnée ===
 // RÈGLE À NE JAMAIS CASSER : analyserFluxFinancier analyse la PÉRIODE
 // SÉLECTIONNÉE sur le graphique de flux (Partie 3 de "Ton bilan", onglet
 // Vista), jamais tout l'historique — alimente "Ce que Vista a remarqué".

@@ -870,7 +870,7 @@ function appliquerEnveloppes(
       `[store] appliquerEnveloppes ANNULÉ : tableau vide reçu alors que ${anciennes.length} enveloppe(s) existaient — opération bloquée par sécurité, rien n'a été modifié.`,
     );
     signalerErreurSync(
-      "Une anomalie a empêché la mise à jour de vos catégories — rien n'a été modifié.",
+      "Une anomalie a empêché la mise à jour de tes catégories — rien n'a été modifié.",
     );
     return;
   }

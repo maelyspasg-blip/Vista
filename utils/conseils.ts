@@ -854,10 +854,10 @@ function texteBudgetCategorie(
   // justement plus rien à répartir sur les jours restants.
   const action =
     depassementProjete > 0 && budgetJournalierRestant > 0
-      ? ` À ce rythme, le dépassement atteindrait ${formaterEuros(depassementProjete)} — limiter ce poste à environ ${formaterEuros(budgetJournalierRestant)}/jour permettrait de rester dans votre budget.`
+      ? ` À ce rythme, le dépassement atteindrait ${formaterEuros(depassementProjete)} — limiter ce poste à environ ${formaterEuros(budgetJournalierRestant)}/jour permettrait de rester dans ton budget.`
       : "";
   const suggestionRevision =
-    " Si votre objectif d'épargne reste prioritaire, ce budget mérite peut-être d'être révisé.";
+    " Si ton objectif d'épargne reste prioritaire, ce budget mérite peut-être d'être révisé.";
 
   if (etat === "DEGRADATION") return `${constat}${action}`;
   if (etat === "RISQUE") return `${constat} Cette tension se confirme d'une vérification à l'autre.${action}`;
@@ -867,18 +867,18 @@ function texteBudgetCategorie(
 function texteTendanceCategorie(e: Enveloppe, pctProjete: number, etat: EtatInsight): string {
   const pct = Math.round(Math.max(0, pctProjete));
   if (etat === "NOUVEAU") {
-    return `Votre rythme de dépenses ${e.nom} augmente ce mois-ci (+${pct}% vs votre moyenne).`;
+    return `Ton rythme de dépenses ${e.nom} augmente ce mois-ci (+${pct}% vs ta moyenne).`;
   }
   if (etat === "A_SURVEILLER") {
-    return `Cette hausse se confirme. Vous êtes désormais à +${pct}% sur ${e.nom}.`;
+    return `Cette hausse se confirme. Tu es désormais à +${pct}% sur ${e.nom}.`;
   }
   if (etat === "CONFIRME") {
-    return `Depuis plusieurs vérifications, vos dépenses ${e.nom} dépassent votre moyenne habituelle (+${pct}% actuellement). Ce poste mérite attention.`;
+    return `Depuis plusieurs vérifications, tes dépenses ${e.nom} dépassent ta moyenne habituelle (+${pct}% actuellement). Ce poste mérite attention.`;
   }
   if (etat === "AMELIORATION") {
-    return `Votre rythme de dépenses ${e.nom} ralentit. L'écart est redescendu à +${pct}%.`;
+    return `Ton rythme de dépenses ${e.nom} ralentit. L'écart est redescendu à +${pct}%.`;
   }
-  return `Situation stabilisée — vos dépenses ${e.nom} sont revenues à seulement +${pct}% de votre moyenne.`;
+  return `Situation stabilisée — tes dépenses ${e.nom} sont revenues à seulement +${pct}% de ta moyenne.`;
 }
 
 function texteDeficitGlobal(
@@ -898,16 +898,16 @@ function texteDeficitGlobal(
   // était juste, mais le sens (dépassement) était l'inverse de la réalité.
   if (resteEstime >= 0) {
     return etat === "STABLE"
-      ? "Vous êtes revenu dans votre budget — situation stabilisée."
-      : "Vous êtes repassé dans votre budget ce mois-ci après un dépassement récent.";
+      ? "Tu es revenu·e dans ton budget — situation stabilisée."
+      : "Tu es repassé·e sous ton budget ce mois-ci après un dépassement récent.";
   }
   const montant = Math.round(Math.abs(resteEstime));
-  const base = `Avec vos dépenses actuelles, vous êtes en passe de dépasser votre budget de ${formaterEuros(montant)} ce mois-ci.`;
+  const base = `Avec tes dépenses actuelles, tu es en passe de dépasser ton budget de ${formaterEuros(montant)} ce mois-ci.`;
   if (etat === "DEGRADATION") return base;
   if (etat === "RISQUE") {
     return `${base} Il reste ${joursRestantsDansMois} jour${joursRestantsDansMois > 1 ? "s" : ""} pour corriger le tir.`;
   }
-  return `Le dépassement se confirme d'une vérification à l'autre (${formaterEuros(montant)} actuellement). Si votre objectif d'épargne reste prioritaire, ce serait le bon moment pour revoir le budget de vos catégories principales.`;
+  return `Le dépassement se confirme d'une vérification à l'autre (${formaterEuros(montant)} actuellement). Si ton objectif d'épargne reste prioritaire, ce serait le bon moment pour revoir le budget de tes catégories principales.`;
 }
 
 function texteObjectifTrajectoire(objectif: Objectif, etat: EtatInsight): string {
@@ -927,7 +927,7 @@ function texteObjectifTrajectoire(objectif: Objectif, etat: EtatInsight): string
   if (etat === "RISQUE") {
     return `${objectif.nom} n'avance plus depuis plusieurs vérifications. Il reste ${formaterEuros(manque)} pour l'atteindre.`;
   }
-  return `${objectif.nom} est à l'arrêt depuis un moment (${formaterEuros(manque)} restants) — sans jugement, ça arrive. Trois options quand vous serez prêt : reprendre un petit versement régulier, réduire temporairement la cible, ou laisser l'objectif de côté encore un peu et y revenir plus tard.`;
+  return `${objectif.nom} est à l'arrêt depuis un moment (${formaterEuros(manque)} restants) — sans jugement, ça arrive. Trois options quand tu seras prêt·e : reprendre un petit versement régulier, réduire temporairement la cible, ou laisser l'objectif de côté encore un peu et y revenir plus tard.`;
 }
 
 function texteMargeEvolution(
@@ -943,10 +943,10 @@ function texteMargeEvolution(
   // 1x/jour, cf. RÈGLE #2 en tête de fichier).
   if (etat === "STABLE" || etat === "RETABLISSEMENT" || resteEstime >= resteEstimePrecedent) {
     return etat === "STABLE"
-      ? "Votre marge de fin de mois s'est stabilisée."
-      : "Votre marge de fin de mois s'est redressée récemment — bon signe.";
+      ? "Ta marge de fin de mois s'est stabilisée."
+      : "Ta marge de fin de mois s'est redressée récemment — bon signe.";
   }
-  const base = `Votre marge de fin de mois se réduit par rapport à ${MOIS_LABELS[moisPrec]} (${formaterEuros(Math.round(resteEstimePrecedent))} contre une projection actuelle de ${formaterEuros(Math.round(resteEstime))}).`;
+  const base = `Ta marge de fin de mois se réduit par rapport à ${MOIS_LABELS[moisPrec]} (${formaterEuros(Math.round(resteEstimePrecedent))} contre une projection actuelle de ${formaterEuros(Math.round(resteEstime))}).`;
   if (etat === "DEGRADATION") return `${base} Rien d'alarmant, mais un signal à surveiller.`;
   if (etat === "RISQUE") return `${base} Ce recul se confirme d'une vérification à l'autre.`;
   return `${base} Ce recul dure depuis un moment — un point à regarder de plus près.`;
@@ -955,10 +955,10 @@ function texteMargeEvolution(
 function texteComportementDegradation(nbMois: number, etat: EtatInsight): string {
   if (etat === "STABLE" || etat === "RETABLISSEMENT") {
     return etat === "STABLE"
-      ? "Votre marge de fin de mois s'est stabilisée après une période de recul."
-      : "Votre marge de fin de mois se redresse après plusieurs mois de recul — bon signe.";
+      ? "Ta marge de fin de mois s'est stabilisée après une période de recul."
+      : "Ta marge de fin de mois se redresse après plusieurs mois de recul — bon signe.";
   }
-  return `Votre marge de fin de mois recule depuis ${nbMois} mois consécutifs. Ce n'est pas encore critique, mais ça mérite un point d'attention avant que ça ne s'installe.`;
+  return `Ta marge de fin de mois recule depuis ${nbMois} mois consécutifs. Ce n'est pas encore critique, mais ça mérite un point d'attention avant que ça ne s'installe.`;
 }
 
 // Détecte TOUTES les situations pertinentes, fait progresser leur état
@@ -1175,7 +1175,7 @@ function detecterSituations(
           priorite: "positive",
           etatsPrecedents,
           aujourdHui,
-          texte: `${hausse.e.nom} a augmenté de ${formaterEuros(Math.round(hausse.delta))} ce mois-ci, mais ${baisse.e.nom} a baissé d'à peu près autant (${formaterEuros(Math.round(Math.abs(baisse.delta)))}) — votre budget global reste équilibré malgré ce déplacement.`,
+          texte: `${hausse.e.nom} a augmenté de ${formaterEuros(Math.round(hausse.delta))} ce mois-ci, mais ${baisse.e.nom} a baissé d'à peu près autant (${formaterEuros(Math.round(Math.abs(baisse.delta)))}) — ton budget global reste équilibré malgré ce déplacement.`,
         });
       }
     }
@@ -1275,7 +1275,7 @@ function detecterSituations(
         priorite: "positive",
         etatsPrecedents,
         aujourdHui,
-        texte: `Vos dépenses ${candidatBaisse.e.nom} ont baissé de ${Math.round(candidatBaisse.pct * 100)}% par rapport à ${MOIS_LABELS[moisPrec]}, soit environ ${formaterEuros(Math.round(candidatBaisse.delta))} économisés ce mois-ci.`,
+        texte: `Tes dépenses ${candidatBaisse.e.nom} ont baissé de ${Math.round(candidatBaisse.pct * 100)}% par rapport à ${MOIS_LABELS[moisPrec]}, soit environ ${formaterEuros(Math.round(candidatBaisse.delta))} économisés ce mois-ci.`,
         categorieId: candidatBaisse.e.id,
         // RÈGLE : défense en profondeur — ce ratio est structurellement
         // borné à [0,100] (une dépense ne peut pas baisser de plus de 100%
@@ -1346,7 +1346,7 @@ function detecterSituations(
       priorite: "neutre",
       etatsPrecedents,
       aujourdHui,
-      texte: `${candidatRecurrente.e.nom} revient à un montant très stable depuis ${candidatRecurrente.montants.length} mois (environ ${formaterEuros(moyenne)}). Vous pourriez la marquer comme récurrente pour un suivi plus précis.`,
+      texte: `${candidatRecurrente.e.nom} revient à un montant très stable depuis ${candidatRecurrente.montants.length} mois (environ ${formaterEuros(moyenne)}). Tu pourrais la marquer comme récurrente pour un suivi plus précis.`,
       categorieId: candidatRecurrente.e.id,
     });
   }
@@ -1367,7 +1367,7 @@ function detecterSituations(
       priorite: "neutre",
       etatsPrecedents,
       aujourdHui,
-      texte: `${candidatNouvelle.nom} est une nouvelle catégorie ce mois-ci, avec déjà ${formaterEuros(Math.round(candidatNouvelle.depense))} dépensés. Elle sera intégrée à vos comparaisons dès le mois prochain.`,
+      texte: `${candidatNouvelle.nom} est une nouvelle catégorie ce mois-ci, avec déjà ${formaterEuros(Math.round(candidatNouvelle.depense))} dépensés. Elle sera intégrée à tes comparaisons dès le mois prochain.`,
       categorieId: candidatNouvelle.id,
     });
   }
@@ -1387,7 +1387,7 @@ function detecterSituations(
       priorite: "positive",
       etatsPrecedents,
       aujourdHui,
-      texte: `Objectif atteint : ${objectif.nom} est à ${formaterEuros(Math.round(objectif.actuel))} sur ${formaterEuros(Math.round(objectif.cible))}. Vous pourriez définir un nouvel objectif pour donner une direction à vos prochaines économies.`,
+      texte: `Objectif atteint : ${objectif.nom} est à ${formaterEuros(Math.round(objectif.actuel))} sur ${formaterEuros(Math.round(objectif.cible))}. Tu pourrais définir un nouvel objectif pour donner une direction à tes prochaines économies.`,
       objectifId: objectif.id,
     });
   }
@@ -1464,7 +1464,7 @@ function detecterSituations(
       priorite: "positive",
       etatsPrecedents,
       aujourdHui,
-      texte: `Vous avez ${formaterEuros(Math.round(resteEstime))} de marge ce mois-ci. Un versement de ${formaterEuros(montant)} sur ${objectif.nom} l'amènerait à ${nouveauPct}% de la cible.`,
+      texte: `Tu as ${formaterEuros(Math.round(resteEstime))} de marge ce mois-ci. Un versement de ${formaterEuros(montant)} sur ${objectif.nom} l'amènerait à ${nouveauPct}% de la cible.`,
       objectifId: objectif.id,
       resteEstimeAffiche: resteEstime,
     });
@@ -1480,7 +1480,7 @@ function detecterSituations(
         priorite: "positive",
         etatsPrecedents,
         aujourdHui,
-        texte: `Vous terminez régulièrement le mois avec de la marge. Envisagez de créer un objectif d'épargne — même un petit montant mensuel fait une vraie différence sur la durée.`,
+        texte: `Tu termines régulièrement le mois avec de la marge. Envisage de créer un objectif d'épargne — même un petit montant mensuel fait une vraie différence sur la durée.`,
       });
     }
   }
@@ -1536,7 +1536,7 @@ function detecterSituations(
         priorite: "positive",
         etatsPrecedents,
         aujourdHui,
-        texte: `Votre marge de fin de mois s'améliore depuis ${NB_MOIS_MOYENNE_CATEGORIE} mois consécutifs. Une vraie tendance de fond, pas un hasard ponctuel.`,
+        texte: `Ta marge de fin de mois s'améliore depuis ${NB_MOIS_MOYENNE_CATEGORIE} mois consécutifs. Une vraie tendance de fond, pas un hasard ponctuel.`,
       });
     } else {
       ajouterSituationSuivie(situations, etatsAJour, {
@@ -1568,7 +1568,7 @@ function detecterSituations(
             priorite: "positive",
             etatsPrecedents,
             aujourdHui,
-            texte: `Après un mois plus difficile en ${MOIS_LABELS[dernierMois.mois]}, vous êtes revenu à un rythme proche de votre habitude ce mois-ci.`,
+            texte: `Après un mois plus difficile en ${MOIS_LABELS[dernierMois.mois]}, tu es revenu·e à un rythme proche de ton habitude ce mois-ci.`,
           });
         }
       }
@@ -1601,7 +1601,7 @@ function detecterSituations(
       priorite: "positive",
       etatsPrecedents,
       aujourdHui,
-      texte: `Vous êtes en train de réaliser votre meilleur mois depuis ${meilleurMoisDepuis} mois. Continuez comme ça.`,
+      texte: `Tu es en train de réaliser ton meilleur mois depuis ${meilleurMoisDepuis} mois. Continue comme ça.`,
     });
   }
 
@@ -1623,7 +1623,7 @@ function detecterSituations(
       priorite: "positive",
       etatsPrecedents,
       aujourdHui,
-      texte: `Si vous continuez à ce rythme, vous devriez terminer le mois avec environ ${formaterEuros(Math.round(resteEstime))} de marge — soit ${formaterEuros(Math.round(allocationJour))}/jour disponibles jusqu'à la fin du mois.${comparaison}`,
+      texte: `Si tu continues à ce rythme, tu devrais terminer le mois avec environ ${formaterEuros(Math.round(resteEstime))} de marge — soit ${formaterEuros(Math.round(allocationJour))}/jour disponibles jusqu'à la fin du mois.${comparaison}`,
       resteEstimeAffiche: resteEstime,
     });
   }
@@ -1636,7 +1636,7 @@ function detecterSituations(
       priorite: "neutre",
       etat: null,
       texteParEtat: () =>
-        "Nous avons besoin de davantage de données avant d'identifier une tendance fiable. Enregistrez vos dépenses au fil de l'eau pour des conseils personnalisés.",
+        "Vista a besoin de davantage de données avant d'identifier une tendance fiable. Enregistre tes dépenses au fil de l'eau pour des conseils personnalisés.",
       niveauConseil: () => "bon",
     });
   }
@@ -1645,7 +1645,7 @@ function detecterSituations(
       cle: "repli",
       priorite: "neutre",
       etat: null,
-      texteParEtat: () => "Votre mois est bien maîtrisé, rien de particulier à corriger.",
+      texteParEtat: () => "Ton mois est bien maîtrisé, rien de particulier à corriger.",
       niveauConseil: () => "bon",
     });
   }

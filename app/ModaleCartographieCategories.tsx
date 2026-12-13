@@ -957,8 +957,8 @@ export function ModaleCartographieCategories({ visible, onClose, onEnAttenteChan
           <View style={styles.blocTitre}>
             <Text style={[styles.titre, { color: T.texte }]}>Cartographie des catégories</Text>
             <Text style={[styles.sousTitre, { color: T.attenue }]}>
-              Reliez vos catégories à celles de votre partenaire pour créer une vision commune
-              de votre budget.
+              Relie tes catégories à celles de ton/ta partenaire pour créer une vision commune
+              de ton budget.
             </Text>
           </View>
           <Pressable onPress={fermer} style={[styles.boutonFermer, { backgroundColor: T.bouton }]} accessibilityLabel="Fermer">
@@ -987,7 +987,7 @@ export function ModaleCartographieCategories({ visible, onClose, onEnAttenteChan
               <View style={styles.titreFoyer}>
                 <Text style={[styles.titreColonne, { color: T.attenue, marginBottom: 0 }]}>Foyer</Text>
                 <AvecInfobulle
-                  texte="Regroupez ici vos catégories communes pour leur donner un nom partagé"
+                  texte="Regroupe ici tes catégories communes pour leur donner un nom partagé"
                   fond={T.infobulle}
                 >
                   <Info size={14} color={T.attenue} />

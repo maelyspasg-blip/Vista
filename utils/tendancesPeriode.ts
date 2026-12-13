@@ -225,7 +225,7 @@ export function genererInsightsPeriode(params: {
         famille: "bilan_periode",
         cle: "bilan",
         priorite: 0,
-        texte: `Sur ${reelles.length === 1 ? "ce mois" : "ces 2 derniers mois"}, vous avez dépensé en moyenne ${formaterEuros(Math.round(moyennePeriode))}. Pas encore assez de recul pour dégager une vraie tendance — regardez sur 3 mois ou plus pour ça.`,
+        texte: `Sur ${reelles.length === 1 ? "ce mois" : "ces 2 derniers mois"}, tu as dépensé en moyenne ${formaterEuros(Math.round(moyennePeriode))}. Pas encore assez de recul pour dégager une vraie tendance — regarde sur 3 mois ou plus pour ça.`,
       });
     }
   } else if (reelles.length >= SEUIL_MOIS_MIN_TENDANCE) {
@@ -248,7 +248,7 @@ export function genererInsightsPeriode(params: {
         famille: "bilan_periode",
         cle: "bilan",
         priorite: 0,
-        texte: `Premières tendances : vos dépenses ${direction} progressivement sur ces 3 mois (environ ${formaterEuros(Math.round(avant))} à ${formaterEuros(Math.round(apres))}). Vous avez respecté votre budget ${moisRespectes} mois sur 3.`,
+        texte: `Premières tendances : tes dépenses ${direction} progressivement sur ces 3 mois (environ ${formaterEuros(Math.round(avant))} à ${formaterEuros(Math.round(apres))}). Tu as respecté ton budget ${moisRespectes} mois sur 3.`,
       });
     } else if (nbMoisSelectionne >= 4 && nbMoisSelectionne < 12) {
       const tauxParMoisConfirme = reelles.map((_, i) =>
@@ -265,7 +265,7 @@ export function genererInsightsPeriode(params: {
           famille: "bilan_periode",
           cle: "bilan",
           priorite: 0,
-          texte: `Tendance confirmée sur ${reelles.length} mois : votre capacité d'épargne évolue de ${Math.round(tauxAvant)}% à ${Math.round(tauxApres)}% de votre budget.`,
+          texte: `Tendance confirmée sur ${reelles.length} mois : ta capacité d'épargne évolue de ${Math.round(tauxAvant)}% à ${Math.round(tauxApres)}% de ton budget.`,
           pourcentages: [Math.round(Math.abs(tauxAvant)), Math.round(Math.abs(tauxApres))],
         });
       } else if (deltaPct <= -SEUIL_BILAN_SIGNIFICATIF) {
@@ -273,21 +273,21 @@ export function genererInsightsPeriode(params: {
           famille: "bilan_periode",
           cle: "bilan",
           priorite: 0,
-          texte: `Tendance confirmée sur ${reelles.length} mois : vos dépenses ont diminué d'environ ${formaterEuros(Math.round(avant))} à ${formaterEuros(Math.round(apres))} — une amélioration durable.`,
+          texte: `Tendance confirmée sur ${reelles.length} mois : tes dépenses ont diminué d'environ ${formaterEuros(Math.round(avant))} à ${formaterEuros(Math.round(apres))} — une amélioration durable.`,
         });
       } else if (deltaPct >= SEUIL_BILAN_SIGNIFICATIF) {
         candidats.push({
           famille: "bilan_periode",
           cle: "bilan",
           priorite: 0,
-          texte: `Tendance confirmée sur ${reelles.length} mois : vos dépenses sont passées d'environ ${formaterEuros(Math.round(avant))} à ${formaterEuros(Math.round(apres))} — un point à surveiller.`,
+          texte: `Tendance confirmée sur ${reelles.length} mois : tes dépenses sont passées d'environ ${formaterEuros(Math.round(avant))} à ${formaterEuros(Math.round(apres))} — un point à surveiller.`,
         });
       } else {
         candidats.push({
           famille: "bilan_periode",
           cle: "bilan",
           priorite: 0,
-          texte: `Tendance confirmée sur ${reelles.length} mois : vos dépenses restent stables (environ ${formaterEuros(Math.round(avant))} contre ${formaterEuros(Math.round(apres))}).`,
+          texte: `Tendance confirmée sur ${reelles.length} mois : tes dépenses restent stables (environ ${formaterEuros(Math.round(avant))} contre ${formaterEuros(Math.round(apres))}).`,
         });
       }
     } else {
@@ -307,7 +307,7 @@ export function genererInsightsPeriode(params: {
           famille: "bilan_periode",
           cle: "bilan",
           priorite: 0,
-          texte: `Profil annuel : sur les ${reelles.length} derniers mois, vous dépensez en moyenne ${formaterEuros(Math.round(dominanteAnnuelle.moy))}/mois en ${dominanteAnnuelle.nom}, votre poste le plus important.`,
+          texte: `Profil annuel : sur les ${reelles.length} derniers mois, tu dépenses en moyenne ${formaterEuros(Math.round(dominanteAnnuelle.moy))}/mois en ${dominanteAnnuelle.nom}, ton poste le plus important.`,
           categorieId: dominanteAnnuelle.id,
         });
       }
@@ -333,7 +333,7 @@ export function genererInsightsPeriode(params: {
       famille: "tendance_dominante",
       cle: dominante.nom,
       priorite: 1,
-      texte: `${dominante.nom} est votre catégorie la plus variable sur cette période — elle oscille entre ${formaterEuros(Math.round(dominante.min))} et ${formaterEuros(Math.round(dominante.max))} selon les mois. C'est le poste qui influence le plus votre budget global.`,
+      texte: `${dominante.nom} est ta catégorie la plus variable sur cette période — elle oscille entre ${formaterEuros(Math.round(dominante.min))} et ${formaterEuros(Math.round(dominante.max))} selon les mois. C'est le poste qui influence le plus ton budget global.`,
       categorieId: dominante.id,
     });
   }
@@ -369,7 +369,7 @@ export function genererInsightsPeriode(params: {
       famille: "correlation_categories",
       cle: `${a.cat.nom}+${b.cat.nom}`,
       priorite: 2,
-      texte: `Vos dépenses ${a.cat.nom} et ${b.cat.nom} augmentent simultanément depuis ${moisEnsemble} mois. Ensemble, elles représentent environ ${formaterEuros(Math.round(a.excesVsMoyenne + b.excesVsMoyenne))} supplémentaires par rapport à votre moyenne habituelle sur cette période.`,
+      texte: `Tes dépenses ${a.cat.nom} et ${b.cat.nom} augmentent simultanément depuis ${moisEnsemble} mois. Ensemble, elles représentent environ ${formaterEuros(Math.round(a.excesVsMoyenne + b.excesVsMoyenne))} supplémentaires par rapport à ta moyenne habituelle sur cette période.`,
       // Une seule catégorie peut être validée à la fois par validerConseil —
       // on choisit la plus significative des deux (a), l'autre reste sous
       // le seul filet du dédoublonnage par cle.
@@ -403,7 +403,7 @@ export function genererInsightsPeriode(params: {
       famille: "projection_suivante",
       cle: "projection",
       priorite: 3,
-      texte: `Si votre rythme actuel continue, vous devriez terminer le mois prochain avec environ ${formaterEuros(Math.round(projection))} de marge — ${qualif} votre moyenne des ${fenetre} derniers mois (${formaterEuros(Math.round(moyenneRecente))}).`,
+      texte: `Si ton rythme actuel continue, tu devrais terminer le mois prochain avec environ ${formaterEuros(Math.round(projection))} de marge — ${qualif} ta moyenne des ${fenetre} derniers mois (${formaterEuros(Math.round(moyenneRecente))}).`,
     });
   }
 
@@ -425,7 +425,7 @@ export function genererInsightsPeriode(params: {
         famille: "point_fort_epargne",
         cle: "point_fort",
         priorite: 4,
-        texte: `Votre taux d'épargne a progressé de ${Math.round(tauxAvant)}% à ${Math.round(tauxApres)}% sur cette période. C'est une évolution significative qui mérite d'être maintenue.`,
+        texte: `Ton taux d'épargne a progressé de ${Math.round(tauxAvant)}% à ${Math.round(tauxApres)}% sur cette période. C'est une évolution significative qui mérite d'être maintenue.`,
         pourcentages: [Math.round(Math.abs(tauxAvant)), Math.round(Math.abs(tauxApres))],
       });
       pointFortAjoute = true;
@@ -444,7 +444,7 @@ export function genererInsightsPeriode(params: {
           famille: "point_fort_objectif",
           cle: "point_fort",
           priorite: 4,
-          texte: `Vous épargnez régulièrement depuis ${serieEpargneCroissante.enCours} mois — à ce rythme, votre objectif ${eligibles[0].nom} sera atteint dans environ ${eligibles[0].moisRestants} mois.`,
+          texte: `Tu épargnes régulièrement depuis ${serieEpargneCroissante.enCours} mois — à ce rythme, ton objectif ${eligibles[0].nom} sera atteint dans environ ${eligibles[0].moisRestants} mois.`,
           objectifId: eligibles[0].id,
         });
       }
@@ -482,7 +482,7 @@ export function genererInsightsPeriode(params: {
       famille: "point_attention_hausse",
       cle: "point_attention",
       priorite: 5,
-      texte: `${menaceHausse.cat.nom} augmente depuis ${moisConsecutifs} mois consécutifs (+${formaterEuros(Math.round(menaceHausse.hausseMoyenneParMois))}/mois en moyenne). Si cette tendance continue, elle réduira votre capacité d'épargne d'environ ${formaterEuros(Math.round(menaceHausse.hausseMoyenneParMois))} par mois.`,
+      texte: `${menaceHausse.cat.nom} augmente depuis ${moisConsecutifs} mois consécutifs (+${formaterEuros(Math.round(menaceHausse.hausseMoyenneParMois))}/mois en moyenne). Si cette tendance continue, elle réduira ta capacité d'épargne d'environ ${formaterEuros(Math.round(menaceHausse.hausseMoyenneParMois))} par mois.`,
       categorieId: menaceHausse.cat.id,
     });
   } else {
@@ -513,7 +513,7 @@ export function genererInsightsPeriode(params: {
           famille: "point_attention_pic",
           cle: "point_attention",
           priorite: 5,
-          texte: `${labelsUtiles[indexPic]} a été votre mois le plus dépensier sur cette période — principalement à cause de ${categorieExplicative.nom} (+${formaterEuros(Math.round(categorieExplicative.exces))} vs votre moyenne habituelle). Un repère utile si un mois similaire se représente.`,
+          texte: `${labelsUtiles[indexPic]} a été ton mois le plus dépensier sur cette période — principalement à cause de ${categorieExplicative.nom} (+${formaterEuros(Math.round(categorieExplicative.exces))} vs ta moyenne habituelle). Un repère utile si un mois similaire se représente.`,
           categorieId: categorieExplicative.id,
         });
       }
@@ -564,7 +564,7 @@ export function genererInsightsPeriode(params: {
 
   if (insights.length === 0) {
     return [
-      "Pas encore assez d'historique sur cette période pour dégager une tendance — continuez à enregistrer vos dépenses.",
+      "Pas encore assez d'historique sur cette période pour dégager une tendance — continue à enregistrer tes dépenses.",
     ];
   }
   return insights.slice(0, maxInsights);

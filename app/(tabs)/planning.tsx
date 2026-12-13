@@ -469,7 +469,7 @@ export default function Planning() {
     });
     setBanniereNotifEvenement({
       id: ev.id,
-      texte: `${membrePartenaire?.prenom || "Ton/ta partenaire"} vous a ajouté à un événement : ${ev.nom} le ${dateFormatee} à ${ev.heure}`,
+      texte: `${membrePartenaire?.prenom || "Ton/ta partenaire"} a partagé un événement avec toi : ${ev.nom} le ${dateFormatee} à ${ev.heure}`,
     });
     setNotifsEvenementsVus((prev) => {
       const suivant = new Set(prev);

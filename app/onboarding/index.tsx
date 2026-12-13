@@ -109,7 +109,7 @@ const SLIDE_COUPLE: SlideCouple = {
   type: "couple",
   titre: "Vista à deux",
   description:
-    "Depuis votre Profil, accédez à la section Espace partagé pour inviter votre partenaire.",
+    "Depuis ton Profil, accède à la section Espace partagé pour inviter ton/ta partenaire.",
   couleur: TEAL,
 };
 

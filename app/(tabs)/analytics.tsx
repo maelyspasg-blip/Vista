@@ -2658,7 +2658,7 @@ export default function Analytics() {
     contributionsCommunes.totalCommun <= 0
       ? null
       : pctEcartBalance < 5
-        ? "Vous êtes à l'équilibre ce mois-ci"
+        ? "Tu es à l'équilibre ce mois-ci"
         : balanceMontant > 0
           ? `${membrePartenaire?.prenom || "Ton/ta partenaire"} te doit ${formaterEuros(Math.abs(balanceMontant))} ce mois-ci`
           : `Tu dois ${formaterEuros(Math.abs(balanceMontant))} à ${membrePartenaire?.prenom || "ton/ta partenaire"} ce mois-ci`;
@@ -4188,7 +4188,7 @@ export default function Analytics() {
       repartitionEntrees.length > 0 ||
       topDepensesTri.length > 0);
 
-  // === "Flux de votre argent" (Ton bilan, Partie 3) ===========================
+  // === "Flux de ton argent" (Ton bilan, Partie 3) ===========================
   // RÈGLE À NE JAMAIS CASSER : ne montre QUE des montants réels déjà
   // enregistrés (enveloppe.depense, épargne réelle), jamais un budget prévu
   // ni une projection — voir aussi la RÈGLE en tête de GraphiqueFlux.tsx.
@@ -5460,7 +5460,7 @@ export default function Analytics() {
                         info: {
                           titre: "Contribution personnalisée",
                           message:
-                            "Définissez librement le pourcentage de contribution de chaque personne avec le curseur ci-dessous.",
+                            "Définis librement le pourcentage de contribution de chaque personne avec le curseur ci-dessous.",
                         },
                       },
                     ]
@@ -6911,11 +6911,11 @@ export default function Analytics() {
                   <Ionicons name="git-network-outline" size={18} color={C.bleuGris} />
                 </View>
                 <Text style={[styles.serieTitre, { color: C.texte }]}>
-                  Flux de votre argent
+                  Flux de ton argent
                 </Text>
                 <InfoBulle
                   titre="D'où viennent ces chiffres ?"
-                  texte="Uniquement vos dépenses déjà réalisées (jamais un budget prévu ni une projection) — répond à une seule question : où est réellement allé votre argent sur la période choisie ?"
+                  texte="Uniquement tes dépenses déjà réalisées (jamais un budget prévu ni une projection) — répond à une seule question : où est réellement allé ton argent sur la période choisie ?"
                 />
               </View>
 
@@ -7138,7 +7138,7 @@ export default function Analytics() {
                     </Text>
                     <InfoBulle
                       titre="Comment ce score est calculé"
-                      texte="Moyenne à 50/50 de ton score et de celui, estimé, de ton/ta partenaire — jamais pondérée par les montants dépensés (un score déjà sur 100 n'a aucune raison d'être repondéré par un montant en euros). Les 3 critères ci-dessous analysent votre situation à deux : épargne commune, dépenses communes et équilibre de contribution."
+                      texte="Moyenne à 50/50 de ton score et de celui, estimé, de ton/ta partenaire — jamais pondérée par les montants dépensés (un score déjà sur 100 n'a aucune raison d'être repondéré par un montant en euros). Les 3 critères ci-dessous analysent ta situation à deux : épargne commune, dépenses communes et équilibre de contribution."
                     />
                   </View>
 

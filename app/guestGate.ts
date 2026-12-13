@@ -18,7 +18,7 @@ export function bloquerSiInvite(
 ): boolean {
   if (!isGuest) return false;
   const message =
-    "Vous êtes sur un compte d'essai. Créez votre compte Vista pour enregistrer vos vraies données et profiter de toutes les fonctionnalités.";
+    "Tu es sur un compte d'essai. Crée ton compte Vista pour enregistrer tes vraies données et profiter de toutes les fonctionnalités.";
   // Web (correctif du 2026-12-13) : Alert.alert n'affiche RIEN sur
   // react-native-web — l'action était bloquée en silence (ex. Planning :
   // « le bloc disparaît, rien ne s'ouvre »). window.confirm à la place,
