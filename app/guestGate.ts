@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 
 // RÈGLE À NE JAMAIS CASSER — LECTURE SEULE POUR LE COMPTE D'ESSAI : un
 // compte invité (is_guest, cf. GuestContext) peut consulter les données de
@@ -17,9 +17,21 @@ export function bloquerSiInvite(
   router: ReturnType<typeof useRouter>,
 ): boolean {
   if (!isGuest) return false;
+  const message =
+    "Vous êtes sur un compte d'essai. Créez votre compte Vista pour enregistrer vos vraies données et profiter de toutes les fonctionnalités.";
+  // Web (correctif du 2026-12-13) : Alert.alert n'affiche RIEN sur
+  // react-native-web — l'action était bloquée en silence (ex. Planning :
+  // « le bloc disparaît, rien ne s'ouvre »). window.confirm à la place,
+  // même blocage, même issue vers l'inscription.
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined" && window.confirm(`Compte d'essai\n\n${message}\n\nCréer mon compte maintenant ?`)) {
+      router.push("/onboarding/inscription");
+    }
+    return true;
+  }
   Alert.alert(
     "Compte d'essai",
-    "Vous êtes sur un compte d'essai. Créez votre compte Vista pour enregistrer vos vraies données et profiter de toutes les fonctionnalités.",
+    message,
     [
       { text: "Plus tard", style: "cancel" },
       {

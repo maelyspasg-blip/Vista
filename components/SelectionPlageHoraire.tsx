@@ -18,7 +18,11 @@ import { Text } from "../app/Texte";
 //   à la sauvegarde. Ne passer à un pas plus fin qu'après une migration
 //   integer → numeric.
 // - Fin bornée à 24h00 (jamais de débordement sur le jour suivant) ;
-//   remonter au-dessus du début annule la sélection (rien ne s'ouvre).
+//   remonter de plus de 15 min au-dessus du départ annule la sélection,
+//   VISIBLEMENT (bloc gris « Relâche pour annuler »), et redescendre la
+//   réactive. Relâcher sur une plage valide ouvre TOUJOURS le pop-up
+//   (onEnd, et filet de sécurité dans onFinalize — correctif du
+//   2026-12-13 : « le bloc disparaît, rien ne s'ouvre »).
 // - Défilement automatique près des bords haut/bas du ScrollView.
 // Présentation + geste uniquement : aucune écriture (la création passe par
 // le pop-up existant).
@@ -26,6 +30,11 @@ const PAS_DEBUT_MIN = 15;
 const MINUTES_JOUR = 24 * 60;
 const ZONE_DEFILEMENT = 70;
 const VITESSE_MAX_DEFILEMENT = 14;
+// Remonter de plus de 15 min au-dessus du point de départ EXACT (pas du
+// quart d'heure arrondi) annule ; redescendre réactive la sélection.
+const TOLERANCE_ANNULATION_MIN = 15;
+
+const COULEUR_ANNULEE = "#8A94A6";
 
 type Selection = { debut: number; duree: number; annulee: boolean };
 
@@ -51,6 +60,10 @@ class ControleurSelection {
   debut = 0;
   duree = 1;
   annulee = false;
+  // Plage déjà transmise (onEnd) : le filet de sécurité de finaliser() ne
+  // la retransmet jamais.
+  transmise = false;
+  minutesDepart = 0;
   hautColonneFenetre = 0;
   decalageInitial = 0;
   decalageCible = 0;
@@ -66,6 +79,8 @@ class ControleurSelection {
       Math.floor(((y / cfg.hauteurHeure) * 60) / PAS_DEBUT_MIN) * PAS_DEBUT_MIN;
     this.actif = true;
     this.annulee = false;
+    this.transmise = false;
+    this.minutesDepart = (y / cfg.hauteurHeure) * 60;
     this.debut = Math.min(MINUTES_JOUR - 60, Math.max(0, debutBrut));
     this.duree = 1;
     this.hautColonneFenetre = yAbsolu - y;
@@ -87,18 +102,24 @@ class ControleurSelection {
     this.mettreAJour();
   }
 
-  // Renvoie la plage retenue, ou null (annulée / pas démarrée).
+  // Renvoie la plage retenue, ou null (annulée / pas démarrée / déjà
+  // transmise).
   terminer(): { debut: number; duree: number } | null {
-    return this.actif && !this.annulee ? { debut: this.debut, duree: this.duree } : null;
+    if (!this.actif || this.annulee || this.transmise) return null;
+    this.transmise = true;
+    return { debut: this.debut, duree: this.duree };
   }
 
-  // true si une sélection était en cours.
-  finaliser(): boolean {
+  // Fin du geste. `plage` : filet de sécurité — si RNGH finalise sans
+  // passer par onEnd (geste interrompu par le navigateur), la plage
+  // visible est quand même ouverte, jamais perdue en silence.
+  finaliser(): { etaitActif: boolean; plage: { debut: number; duree: number } | null } {
     this.arreterDefilement();
+    const plage = this.terminer();
     const etaitActif = this.actif;
     this.actif = false;
     if (etaitActif) this.cfg?.afficher(null);
-    return etaitActif;
+    return { etaitActif, plage };
   }
 
   // Démontage en pleine sélection (changement de vue/semaine) : onFinalize
@@ -118,22 +139,20 @@ class ControleurSelection {
 
   private mettreAJour() {
     const cfg = this.cfg;
-    if (!cfg || !this.actif || this.annulee) return;
+    if (!cfg || !this.actif) return;
     const yColonne =
       this.dernierYAbsolu - this.hautColonneFenetre + (this.decalageCible - this.decalageInitial);
     const minutes = (yColonne / cfg.hauteurHeure) * 60;
-    if (minutes < this.debut - 5) {
-      this.annulee = true;
-      this.arreterDefilement();
-      cfg.afficher({ debut: this.debut, duree: this.duree, annulee: true });
-      return;
-    }
+    const annulee = minutes < this.minutesDepart - TOLERANCE_ANNULATION_MIN;
     const maxDuree = Math.max(1, Math.floor((MINUTES_JOUR - this.debut) / 60));
     // ceil : le bloc englobe toujours le doigt.
-    const duree = Math.min(maxDuree, Math.max(1, Math.ceil((minutes - this.debut) / 60)));
-    if (duree !== this.duree) {
+    const duree = annulee
+      ? this.duree
+      : Math.min(maxDuree, Math.max(1, Math.ceil((minutes - this.debut) / 60)));
+    if (annulee !== this.annulee || duree !== this.duree) {
+      this.annulee = annulee;
       this.duree = duree;
-      cfg.afficher({ debut: this.debut, duree, annulee: false });
+      cfg.afficher({ debut: this.debut, duree, annulee });
     }
   }
 
@@ -224,14 +243,18 @@ export function SelectionPlageHoraire({
       if (plage) onSelection(plage.debut, plage.duree);
     })
     .onFinalize(() => {
-      if (ctrl.finaliser()) onFinSelection();
+      const { etaitActif, plage } = ctrl.finaliser();
+      // Filet limité au web : sur natif, une interruption système (appel,
+      // geste système) doit rester un abandon, pas ouvrir le pop-up.
+      if (plage && Platform.OS === "web") onSelection(plage.debut, plage.duree);
+      if (etaitActif) onFinSelection();
     });
 
   return (
     <GestureDetector gesture={geste}>
       <View style={[style, Platform.OS === "web" && styles.sansSelectionTexte]}>
         {children}
-        {selection && !selection.annulee && (
+        {selection && (
           <View
             pointerEvents="none"
             style={[
@@ -239,13 +262,21 @@ export function SelectionPlageHoraire({
               {
                 top: (selection.debut / 60) * hauteurHeure,
                 height: selection.duree * hauteurHeure,
-                backgroundColor: couleur + "33",
-                borderColor: couleur,
+                backgroundColor: selection.annulee ? COULEUR_ANNULEE + "22" : couleur + "33",
+                borderColor: selection.annulee ? COULEUR_ANNULEE : couleur,
+                borderStyle: selection.annulee ? "dashed" : "solid",
               },
             ]}
           >
-            <Text style={[styles.libelle, { color: couleur }]} numberOfLines={1}>
-              {formaterMinutes(selection.debut)} – {formaterMinutes(selection.debut + selection.duree * 60)}
+            {/* Annulation visible, jamais silencieuse : bloc gris en
+                pointillés tant que le doigt est au-dessus du départ. */}
+            <Text
+              style={[styles.libelle, { color: selection.annulee ? COULEUR_ANNULEE : couleur }]}
+              numberOfLines={1}
+            >
+              {selection.annulee
+                ? "Relâche pour annuler"
+                : `${formaterMinutes(selection.debut)} – ${formaterMinutes(selection.debut + selection.duree * 60)}`}
             </Text>
           </View>
         )}
