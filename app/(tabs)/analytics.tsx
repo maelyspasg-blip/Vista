@@ -2654,10 +2654,23 @@ export default function Analytics() {
     contributionsCommunes.totalCommun > 0
       ? (Math.abs(balanceMontant) / contributionsCommunes.totalCommun) * 100
       : 0;
+  // RÈGLE À NE JAMAIS CASSER (2026-12-13) : UNE seule définition de
+  // "montant à rembourser", partagée par le libellé ET le bouton "Marquer
+  // comme remboursé" — le bouton n'apparaissait que sur |écart| > 0,50 €
+  // alors que le libellé annonçait déjà "à l'équilibre" sous 5 % d'écart
+  // (bouton visible à l'équilibre). Équilibre = moins de 5 % d'écart OU
+  // moins de 0,50 € : le libellé, la tuile KPI, le bouton et sa garde lisent
+  // tous ce même booléen — jamais de bouton quand le libellé dit
+  // "équilibre", jamais de "te doit X €" sans bouton.
+  const balanceAEquilibre =
+    contributionsCommunes.totalCommun <= 0 ||
+    pctEcartBalance < 5 ||
+    Math.abs(balanceMontant) <= 0.5;
+  const montantARembourser = !balanceAEquilibre;
   const balanceLabel =
     contributionsCommunes.totalCommun <= 0
       ? null
-      : pctEcartBalance < 5
+      : balanceAEquilibre
         ? "Tu es à l'équilibre ce mois-ci"
         : balanceMontant > 0
           ? `${membrePartenaire?.prenom || "Ton/ta partenaire"} te doit ${formaterEuros(Math.abs(balanceMontant))} ce mois-ci`
@@ -2669,7 +2682,7 @@ export default function Analytics() {
   // enveloppes/transactions, uniquement une ligne remboursements_espace qui
   // fait passer remboursements.length de 0 à >0 pour ce mois.
   const confirmerRemboursement = () => {
-    if (!espaceId || balanceMontant === 0) return;
+    if (!espaceId || !montantARembourser) return;
     const montant = Math.abs(balanceMontant);
     const quiRembourse =
       balanceMontant > 0 ? membrePartenaire?.prenom || "Ton/ta partenaire" : "Tu";
@@ -5631,7 +5644,7 @@ export default function Analytics() {
                   </View>
                 )}
 
-                {Math.abs(balanceMontant) > 0.5 &&
+                {montantARembourser &&
                   (remboursements.length > 0 ? (
                     <View
                       style={[
@@ -8944,16 +8957,16 @@ export default function Analytics() {
                       // Teal à l'équilibre ou si le partenaire te doit,
                       // rouge si c'est toi qui dois.
                       accent:
-                        pctEcartBalance >= 5 && balanceMontant < 0
+                        !balanceAEquilibre && balanceMontant < 0
                           ? ACCENTS_KPI.rouge
                           : ACCENTS_KPI.teal,
                       icone: "Scale" as const,
                       valeur:
-                        pctEcartBalance < 5
+                        balanceAEquilibre
                           ? "Équilibre"
                           : `${formaterEuros(Math.abs(balanceMontant))}`,
                       detail:
-                        pctEcartBalance < 5
+                        balanceAEquilibre
                           ? "Dépenses communes"
                           : balanceMontant > 0
                             ? `${membrePartenaire?.prenom || "Ton/ta partenaire"} te doit`
