@@ -30,14 +30,15 @@ import {
   NomIconeEnveloppe,
 } from "../utils/iconeEnveloppe";
 
-// RÈGLE À NE JAMAIS CASSER — ICÔNES D'ENVELOPPE, BUREAU WEB (2026-11-29) :
-// icônes Lucide noires (#1F3D36). Choix manuel stocké en local UNIQUEMENT
+// RÈGLE À NE JAMAIS CASSER — ICÔNES D'ENVELOPPE (2026-11-29 bureau web,
+// mobile et web mobile depuis le 2026-12-13) : icônes Lucide dans le ruban
+// de la carte "pilule", sombres (#1F3D36) ou blanches selon le contraste
+// avec la couleur du ruban (couleurIconeSurRuban, components/
+// PiluleEnveloppe.tsx). Choix manuel stocké en local UNIQUEMENT
 // (AsyncStorage, clé `icone_enveloppe_${id}`, jamais Supabase) : lu d'abord,
 // sinon auto-détection par le nom (utils/iconeEnveloppe.ts). Composants de
-// présentation : aucune écriture Supabase.
-// MOBILE (2026-12-04, demande explicite) : la carte de Budget affiche
-// l'icône dans la COULEUR DE LA CATÉGORIE (env.couleur), pas en noir — à
-// ne pas « corriger » vers COULEUR_ICONE_ENVELOPPE.
+// présentation : aucune écriture Supabase. (L'icône nue dans la couleur de
+// la catégorie, mobile du 2026-12-04, est remplacée par le ruban.)
 export const COULEUR_ICONE_ENVELOPPE = "#1F3D36";
 
 const COMPOSANTS: Record<

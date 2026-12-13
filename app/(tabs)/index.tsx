@@ -1182,7 +1182,7 @@ export default function Dashboard() {
   };
 
   const objectifsActifs = objStore.objectifs.filter((o) => !o.ferme);
-  // Bureau web (2026-11-29) : icônes des cartes "pilule" (même mécanisme
+  // Icônes des cartes "pilule" (bureau web 2026-11-29, mobile 2026-12-13 ; même mécanisme
   // que Budget, cf. components/IconeEnveloppe.tsx) — choix manuel local
   // (AsyncStorage), sinon auto-détection par le nom.
   const { iconePour, choisirIcone } = useIconesEnveloppes([
@@ -2381,21 +2381,19 @@ export default function Dashboard() {
         style={[
           styles.envCard,
           grilleTablette && !pleineLargeur && styles.envCardTablette,
-          { backgroundColor: bgClair(env.couleur) },
-          // Bureau web (2026-11-29) : carte "pilule", cf. budget.tsx.
-          estBureauWeb && [styles.piluleCarteBureau, { backgroundColor: C.carte }],
+          // Carte "pilule" partout (bureau web 2026-11-29, mobile et vue
+          // partagée 2026-12-13), cf. components/PiluleEnveloppe.tsx.
+          styles.piluleCarteBureau,
+          { backgroundColor: C.carte },
         ]}
         activeOpacity={affichagePartage ? 1 : 0.7}
         disabled={affichagePartage}
         onPress={affichagePartage ? undefined : () => ouvrirEditionEnveloppe(env)}
       >
-        {estBureauWeb ? (
-          <PiluleEnveloppe couleur={env.couleur} icone={iconePour(env.id, env.nom)}>
-            {contenuCarte}
-          </PiluleEnveloppe>
-        ) : (
-          contenuCarte
-        )}
+        {/* Aperçu : ruban en affichage seul (pas de choix d'icône ici). */}
+        <PiluleEnveloppe couleur={env.couleur} icone={iconePour(env.id, env.nom)}>
+          {contenuCarte}
+        </PiluleEnveloppe>
       </TouchableOpacity>
       </SurvolBureau>
     );
@@ -6122,7 +6120,7 @@ const styles = StyleSheet.create({
   resumeScorePoint: { width: 8, height: 8, borderRadius: 4, marginTop: 4 },
   // Couleur posée au site d'appel (thème, app/couleursTexteVista.ts).
   resumeScoreTexte: { flex: 1, fontSize: 12, lineHeight: 16 },
-  // Bureau web (2026-11-29) : carte "pilule", cf. components/PiluleEnveloppe.tsx.
+  // Carte "pilule" (bureau web 2026-11-29, mobile depuis le 2026-12-13), cf. components/PiluleEnveloppe.tsx.
   piluleCarteBureau: { padding: 0, borderRadius: 12, overflow: "hidden" },
   // Bureau web, colonnes de la vue partagée : bascule personnel/commun en
   // icône seule (étiquette retirée).

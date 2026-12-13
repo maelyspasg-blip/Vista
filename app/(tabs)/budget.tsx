@@ -54,7 +54,7 @@ import { couleurLaPlusDistincte } from "../../utils/couleurs";
 import { formaterMontant, parseMontant, sanitizeMontantInput } from "../../utils/montant";
 import { ACCENTS_KPI, BandeauKpiBureau, LigneCalculKpi } from "../../components/BandeauKpiBureau";
 import { defilerVers } from "../../utils/cibleDefilement";
-import { IconeLucide, useIconesEnveloppes } from "../../components/IconeEnveloppe";
+import { useIconesEnveloppes } from "../../components/IconeEnveloppe";
 import {
   EnTetePilule,
   ModaleChoixIcone,
@@ -581,7 +581,7 @@ export default function Budget() {
   // app/(tabs)/index.tsx retirée le 2026-09-04. Trié par depense
   // décroissante ici (le contexte ne trie pas, chaque écran applique son
   // propre ordre d'affichage).
-  // Bureau web (2026-11-29) : icônes des cartes "pilule" — choix manuel
+  // Icônes des cartes "pilule" (bureau web 2026-11-29, mobile 2026-12-13) — choix manuel
   // (AsyncStorage) sinon auto-détection par le nom, cf.
   // components/IconeEnveloppe.tsx. Lecture locale seulement, jamais Supabase.
   const { iconePour, choisirIcone } = useIconesEnveloppes([
@@ -628,9 +628,9 @@ export default function Budget() {
 
   // RÈGLE À NE JAMAIS CASSER — MÊME STYLE QUE renderCarteCategorie (Moi) :
   // réutilise volontairement styles.envCard/envRow/envNomRow/envNom/
-  // envRowRight/envMontant + l'icône de catégorie (IconeLucide 20px, couleur
-  // de la catégorie, affichage seul — depuis le 2026-12-04, à la place de
-  // la pastille envDot, comme la carte Moi) + BarreProgression pour un rendu visuellement
+  // envRowRight/envMontant + le ruban PiluleEnveloppe avec l'icône de
+  // catégorie (affichage seul, depuis le 2026-12-13, comme la carte Moi)
+  // (jauge BarreProgression retirée le 2026-11-28) pour un rendu visuellement
   // identique à la vue "Moi" — cf. demande explicite "même design, mêmes
   // jauges". Volontairement SANS le détail interactif de renderCarteCategorie
   // (delta vs mois dernier, historique, liste de transactions dépliable,
@@ -689,14 +689,8 @@ export default function Budget() {
           <>
         <View style={styles.envRow}>
           <View style={styles.envNomRow}>
-            {/* Icône de catégorie comme la carte Moi mobile (2026-12-04),
-                AFFICHAGE SEUL : pas d'appui long ni de choix d'icône sur une
-                carte partagée (lecture seule, cf. RÈGLE ci-dessus). */}
-            <IconeLucide
-              nom={iconePour(item.id, item.nom)}
-              taille={20}
-              couleur={item.couleur}
-            />
+            {/* Icône dans le ruban de la pilule (2026-12-13), AFFICHAGE
+                SEUL : pas d'appui long sur une carte partagée. */}
             <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
               {item.nom}
             </Text>
@@ -834,18 +828,15 @@ export default function Budget() {
         style={[
           styles.envCard,
           estBureauWeb && !pleineLargeur && styles.envCardBureau,
-          { backgroundColor: item.couleur + "22", borderColor: "transparent" },
-          // Bureau web, colonnes : carte "pilule" (2026-11-29).
-          pleineLargeur && [styles.piluleCarteBureau, { backgroundColor: C.carte }],
+          // Carte "pilule" partout (bureau web colonnes 2026-11-29,
+          // mobile 2026-12-13) — ruban en affichage seul.
+          styles.piluleCarteBureau,
+          { backgroundColor: C.carte, borderColor: "transparent" },
         ]}
       >
-        {pleineLargeur ? (
-          <PiluleEnveloppe couleur={item.couleur} icone={iconePour(item.id, item.nom)}>
-            {contenuCarte}
-          </PiluleEnveloppe>
-        ) : (
-          contenuCarte
-        )}
+        <PiluleEnveloppe couleur={item.couleur} icone={iconePour(item.id, item.nom)}>
+          {contenuCarte}
+        </PiluleEnveloppe>
       </View>
       </SurvolBureau>
     );
@@ -1565,8 +1556,8 @@ export default function Budget() {
 
     const animFlash = getAnimFlash(env.id);
 
-    // Contenu de la carte, partagé entre la carte mobile et la pilule
-    // bureau web (bloc coloré + icône à gauche) — jamais dupliqué.
+    // Contenu de la carte (corps de la pilule, mobile et bureau web) —
+    // seul l'en-tête EnTetePilule est réservé au bureau web, jamais dupliqué.
     const contenuCarte = (
       <>
         <TouchableOpacity
@@ -1592,28 +1583,8 @@ export default function Budget() {
             <>
           <View style={styles.envRow}>
             <View style={styles.envNomRow}>
-              {/* Mobile (2026-12-04) : icône de catégorie à la place de la
-                  pastille ; appui long = changer l'icône (même modale que
-                  la pilule bureau). onPress reproduit le dépli de la carte :
-                  ce Touchable capte l'appui, sinon un tap sur l'icône ne
-                  déplierait plus rien. */}
-              <TouchableOpacity
-                onPress={() => toggleEnveloppe(env.id)}
-                onLongPress={() =>
-                  setIconeEnEdition({ id: env.id, nom: env.nom, couleur: env.couleur })
-                }
-                activeOpacity={0.7}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                accessibilityRole="button"
-                accessibilityLabel={`Icône de ${env.nom}`}
-                accessibilityHint="Appui long pour changer l'icône"
-              >
-                <IconeLucide
-                  nom={iconePour(env.id, env.nom)}
-                  taille={20}
-                  couleur={env.couleur}
-                />
-              </TouchableOpacity>
+              {/* Mobile : l'icône est dans le ruban de la pilule (2026-12-13),
+                  appui long sur le ruban = changer l'icône. */}
               <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
                 {env.nom}
               </Text>
@@ -2021,9 +1992,10 @@ export default function Budget() {
       <Animated.View
         style={[
           styles.envCard,
-          estBureauWeb && [styles.piluleCarteBureau, { backgroundColor: C.carte }],
+          // Carte "pilule" partout (bureau web 2026-11-29, mobile 2026-12-13).
+          styles.piluleCarteBureau,
+          { backgroundColor: C.carte },
           {
-            ...(estBureauWeb ? null : { backgroundColor: env.couleur + "22" }),
             borderColor: animFlash.interpolate({
               inputRange: [0, 1],
               outputRange: ["transparent", env.couleur],
@@ -2036,13 +2008,21 @@ export default function Budget() {
             env.budget - env.depense > 0 && { borderColor: "#1D9E75" },
         ]}
       >
-        {estBureauWeb ? (
-          <PiluleEnveloppe couleur={env.couleur} icone={iconePour(env.id, env.nom)}>
-            {contenuCarte}
-          </PiluleEnveloppe>
-        ) : (
-          contenuCarte
-        )}
+        {/* Mobile : appui long sur le ruban = choisir l'icône (même modale
+            que le crayon bureau) ; le tap reproduit le dépli de la carte. */}
+        <PiluleEnveloppe
+          couleur={env.couleur}
+          icone={iconePour(env.id, env.nom)}
+          onAppuiIcone={estBureauWeb ? undefined : () => toggleEnveloppe(env.id)}
+          onAppuiLongIcone={
+            estBureauWeb
+              ? undefined
+              : () => setIconeEnEdition({ id: env.id, nom: env.nom, couleur: env.couleur })
+          }
+          libelleIcone={`Icône de ${env.nom}`}
+        >
+          {contenuCarte}
+        </PiluleEnveloppe>
       </Animated.View>
       </SurvolBureau>
       </CibleTutoriel>
@@ -3280,7 +3260,8 @@ export default function Budget() {
       </ConteneurLargeurBureau>
 
       {/* Choix manuel d'icône : pilule bureau web ET, depuis le
-          2026-12-04, appui long sur l'icône de la carte mobile — jamais
+          2026-12-04, appui long sur la carte mobile (sur le ruban depuis
+          le 2026-12-13) — jamais
           gardé par estBureauWeb, sinon l'appui long mobile ne
           s'ouvrirait pas. Stockage local uniquement (AsyncStorage). */}
       <ModaleChoixIcone
@@ -3931,8 +3912,9 @@ const styles = StyleSheet.create({
   },
   btnAjouterTexte: { fontSize: 12, fontWeight: "700" },
   envCard: { borderRadius: 16, padding: 18, marginBottom: 10, borderWidth: 2 },
-  // Bureau web (2026-11-29) : carte "pilule" (bloc coloré pleine hauteur à
-  // gauche, coins arrondis rognés), cf. components/PiluleEnveloppe.tsx.
+  // Carte "pilule" (bloc coloré pleine hauteur à gauche, coins arrondis
+  // rognés) — bureau web 2026-11-29, mobile depuis le 2026-12-13, cf.
+  // components/PiluleEnveloppe.tsx.
   piluleCarteBureau: { padding: 0, borderRadius: 12, overflow: "hidden" },
   envRow: {
     flexDirection: "row",

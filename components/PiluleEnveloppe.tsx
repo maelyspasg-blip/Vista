@@ -13,15 +13,18 @@ import {
 } from "../utils/iconeEnveloppe";
 import { COULEUR_ICONE_ENVELOPPE, IconeLucide } from "./IconeEnveloppe";
 
-// RÈGLE À NE JAMAIS CASSER — CARTE "PILULE", BUREAU WEB UNIQUEMENT
-// (2026-11-29, demande explicite) : bloc coloré de 36px à gauche (couleur
-// ENREGISTRÉE de l'enveloppe, icône Lucide noire centrée), puis corps : nom
-// (13px 600), ligne montant (15px 700) + pourcentage à droite, barre de 2px.
-// Couleur du montant : vert ≤ 80 %, orange 81–99 %, rouge ≥ 100 %.
-// Dépense fixe : "✓ montant" en vert une fois réglée (sinon montant prévu,
-// sans ✓), jamais de barre ni de pourcentage. Entrée : montant en vert, pas
-// de barre. Toujours gardé par estBureauWeb au site d'appel — mobile
-// inchangé. Présentation pure : aucune écriture Supabase.
+// RÈGLE À NE JAMAIS CASSER — CARTE "PILULE" (2026-11-29 bureau web ;
+// étendue au mobile et au web mobile le 2026-12-13, demande explicite —
+// Aperçu, Budget, vue partagée) : bloc coloré de 36px à gauche (couleur
+// ENREGISTRÉE de l'enveloppe, icône Lucide centrée, sombre ou claire
+// selon le ruban — cf. couleurIconeSurRuban), puis corps. EnTetePilule
+// (nom 13px 600, ligne montant 15px 700 + pourcentage, barre 2px) reste
+// réservé au bureau web : sur mobile, le corps garde le contenu mobile
+// existant (montants, dépli, historique). Couleur du montant : vert
+// ≤ 80 %, orange 81–99 %, rouge ≥ 100 %. Dépense fixe : "✓ montant" en
+// vert une fois réglée (sinon montant prévu, sans ✓), jamais de barre ni
+// de pourcentage. Entrée : montant en vert, pas de barre. Présentation
+// pure : aucune écriture Supabase.
 export const VERT_PILULE = "#1D9E75";
 export const ORANGE_PILULE = "#D47C3A";
 export const ROUGE_PILULE = "#E05C4B";
@@ -30,6 +33,33 @@ export function couleurSelonPourcentage(pct: number): string {
   if (pct >= 100) return ROUGE_PILULE;
   if (pct > 80) return ORANGE_PILULE;
   return VERT_PILULE;
+}
+
+// Icône sombre (#1F3D36) ou claire (blanc) : celle qui contraste le plus
+// avec le ruban (ratio WCAG). Vérifié le 2026-12-13 sur la palette
+// (app/ColorPicker.tsx) : ≥ 3,48:1 partout (seuil WCAG 1.4.11 : 3:1). Le
+// ruban garde la couleur enregistrée quel que soit le thème, donc le
+// choix vaut pour le clair comme pour le sombre.
+const ICONE_CLAIRE_RUBAN = "#FFFFFF";
+function luminance(hex: string): number | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const canaux = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255);
+  const [r, g, b] = canaux.map((v) =>
+    v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contraste(a: number, b: number): number {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+export function couleurIconeSurRuban(couleurRuban: string): string {
+  const fond = luminance(couleurRuban);
+  const sombre = luminance(COULEUR_ICONE_ENVELOPPE);
+  if (fond === null || sombre === null) return COULEUR_ICONE_ENVELOPPE;
+  return contraste(fond, sombre) >= contraste(fond, 1)
+    ? COULEUR_ICONE_ENVELOPPE
+    : ICONE_CLAIRE_RUBAN;
 }
 
 type DonneesPilule = {
@@ -42,20 +72,43 @@ type DonneesPilule = {
 };
 
 // Conteneur : bloc coloré à gauche (pleine hauteur) + corps (children).
+// `onAppuiLongIcone` (mobile, Budget) : appui long sur le ruban = choisir
+// l'icône ; `onAppuiIcone` reproduit alors l'action de la carte (le
+// Touchable du ruban capte le tap). Sans eux : affichage seul.
 export function PiluleEnveloppe({
   couleur,
   icone,
   children,
+  onAppuiIcone,
+  onAppuiLongIcone,
+  libelleIcone,
 }: {
   couleur: string;
   icone: NomIconeEnveloppe;
   children: ReactNode;
+  onAppuiIcone?: () => void;
+  onAppuiLongIcone?: () => void;
+  libelleIcone?: string;
 }) {
+  const styleBloc = [styles.bloc, { backgroundColor: couleur }];
+  const iconeRuban = <IconeLucide nom={icone} couleur={couleurIconeSurRuban(couleur)} />;
   return (
     <View style={styles.pilule}>
-      <View style={[styles.bloc, { backgroundColor: couleur }]}>
-        <IconeLucide nom={icone} />
-      </View>
+      {onAppuiLongIcone ? (
+        <TouchableOpacity
+          style={styleBloc}
+          onPress={onAppuiIcone}
+          onLongPress={onAppuiLongIcone}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={libelleIcone}
+          accessibilityHint="Appui long pour changer l'icône"
+        >
+          {iconeRuban}
+        </TouchableOpacity>
+      ) : (
+        <View style={styleBloc}>{iconeRuban}</View>
+      )}
       <View style={styles.corps}>{children}</View>
     </View>
   );
@@ -192,7 +245,7 @@ export function ModaleChoixIcone({
                 accessibilityRole="button"
                 accessibilityLabel={`Icône ${icone}`}
               >
-                <IconeLucide nom={icone} couleur={COULEUR_ICONE_ENVELOPPE} />
+                <IconeLucide nom={icone} couleur={couleurIconeSurRuban(couleur)} />
               </TouchableOpacity>
             ))}
           </View>
