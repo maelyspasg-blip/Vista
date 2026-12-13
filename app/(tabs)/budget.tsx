@@ -56,6 +56,7 @@ import { ACCENTS_KPI, BandeauKpiBureau, LigneCalculKpi } from "../../components/
 import { defilerVers } from "../../utils/cibleDefilement";
 import { useIconesEnveloppes } from "../../components/IconeEnveloppe";
 import {
+  couleurMontantStatut,
   EnTetePilule,
   ModaleChoixIcone,
   PiluleEnveloppe,
@@ -755,12 +756,26 @@ export default function Budget() {
             {item.type === "Fixe" ? (
               <MontantFixe
                 env={item}
-                couleurMontant={item.couleur}
+                couleurMontant={C.texteMuted}
                 couleurPayee={C.vertText}
                 couleurAttente={C.texteMuted}
               />
             ) : (
-              <Text style={[styles.envMontant, { color: item.couleur }]}>
+              <Text
+                style={[
+                  styles.envMontant,
+                  {
+                    // Couleurs de statut (RÈGLE couleurMontantStatut) :
+                    // reçu = vert, sinon neutre / orange / rouge.
+                    color:
+                      item.type === "Entrée"
+                        ? item.depense !== 0
+                          ? C.vertText
+                          : C.texteMuted
+                        : couleurMontantStatut(item.depense, item.budget, C.texte),
+                  },
+                ]}
+              >
                 {/* P082 : une Entrée est un montant simple, jamais une jauge. */}
                 {item.type === "Entrée"
                   ? item.depense !== 0
@@ -1595,12 +1610,17 @@ export default function Budget() {
               {env.type === "Fixe" ? (
                 <MontantFixe
                   env={env}
-                  couleurMontant={env.couleur}
+                  couleurMontant={C.texteMuted}
                   couleurPayee={C.vertText}
                   couleurAttente={C.texteMuted}
                 />
               ) : (
-                <Text style={[styles.envMontant, { color: env.couleur }]}>
+                <Text
+                  style={[
+                    styles.envMontant,
+                    { color: couleurMontantStatut(env.depense, env.budget, C.texte) },
+                  ]}
+                >
                   {formaterEuros(env.depense)} / {formaterEuros(env.budget)}
                 </Text>
               )}
@@ -1853,7 +1873,7 @@ export default function Budget() {
                           {formaterDateCourte(ligne.date)}
                         </Text>
                       </View>
-                      <Text style={[styles.txMontant, { color: env.couleur }]}>
+                      <Text style={[styles.txMontant, { color: C.texte }]}>
                         - {formaterEuros(ligne.montant)}
                       </Text>
                       {ligne.source === "transaction" && (
@@ -1955,7 +1975,7 @@ export default function Budget() {
                         {formaterDateCourte(ligne.date)}
                       </Text>
                     </View>
-                    <Text style={[styles.txMontant, { color: env.couleur }]}>
+                    <Text style={[styles.txMontant, { color: C.texte }]}>
                       - {formaterEuros(ligne.montant)}
                     </Text>
                   </TouchableOpacity>
@@ -2476,7 +2496,7 @@ export default function Budget() {
                   <Text style={[styles.envNom, { color: C.texte }]} numberOfLines={1}>
                     {o.nom}
                   </Text>
-                  <Text style={[styles.envMontant, { color: o.couleur }]}>
+                  <Text style={[styles.envMontant, { color: C.texte }]}>
                     {formaterEuros(o.actuel)} / {formaterEuros(o.cible)}
                   </Text>
                 </View>
@@ -2697,7 +2717,8 @@ export default function Budget() {
                   </Text>
                   {/* Dépense fixe (2026-11-28) : montant seul, jamais de
                       jauge ni de "X € / X €". */}
-                  <Text style={[styles.envMontant, { color: p.couleur }]}>
+                  {/* Liste des fixes réglées : statut "payé" = vert. */}
+                  <Text style={[styles.envMontant, { color: C.vertText }]}>
                     {formaterEuros(p.montant)}
                   </Text>
                 </View>
@@ -2772,7 +2793,7 @@ export default function Budget() {
                   </Text>
                   {/* P082 : montant réellement reçu (`depense`), en montant
                       simple — jamais "+prévu € / prévu €" avec une jauge. */}
-                  <Text style={[styles.envMontant, { color: env.couleur }]}>
+                  <Text style={[styles.envMontant, { color: C.vertText }]}>
                     +{formaterEuros(env.depense)}
                   </Text>
                 </View>
@@ -2877,13 +2898,13 @@ export default function Budget() {
                 <View style={styles.fixeContent}>
                   <View style={styles.fixeRow}>
                     <Text
-                      style={[styles.fixeNom, { color: ligne.couleur }]}
+                      style={[styles.fixeNom, { color: C.texte }]}
                       numberOfLines={1}
                     >
                       {ligne.nom}
                     </Text>
                     <Text
-                      style={[styles.fixeMontant, { color: ligne.couleur }]}
+                      style={[styles.fixeMontant, { color: C.texte }]}
                     >
                       {ligne.estEntree ? "+" : ""}
                       {formaterEuros(ligne.montant)}

@@ -1584,7 +1584,7 @@ function GraphiqueDonutCouple({
               >
                 {survole.label}
               </Text>
-              <Text style={{ fontSize: 20, fontWeight: "800", color: survole.couleur }}>
+              <Text style={{ fontSize: 20, fontWeight: "800", color: C.texte }}>
                 {formaterEuros(survole.valeur)}
               </Text>
               <Text style={{ fontSize: 12, color: C.texteMuted }}>
@@ -6610,7 +6610,7 @@ export default function Analytics() {
                   >
                     {obj.nom}
                   </Text>
-                  <Text style={[styles.objectifStatPct, { color: obj.couleur }]}>
+                  <Text style={[styles.objectifStatPct, { color: C.texte }]}>
                     {Math.round(obj.pct)}%
                   </Text>
                 </View>

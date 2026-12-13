@@ -95,7 +95,7 @@ export function CartesCategoriesSupprimees({
                   </Text>
                 </View>
               </View>
-              <Text style={[styles.montant, { color: env.couleur }]}>
+              <Text style={[styles.montant, { color: C.texte }]}>
                 {formaterEuros(env.depense)}
               </Text>
             </View>

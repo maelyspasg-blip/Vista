@@ -20,14 +20,32 @@ import { COULEUR_ICONE_ENVELOPPE, IconeLucide } from "./IconeEnveloppe";
 // selon le ruban — cf. couleurIconeSurRuban), puis corps. EnTetePilule
 // (nom 13px 600, ligne montant 15px 700 + pourcentage, barre 2px) reste
 // réservé au bureau web : sur mobile, le corps garde le contenu mobile
-// existant (montants, dépli, historique). Couleur du montant : vert
-// ≤ 80 %, orange 81–99 %, rouge ≥ 100 %. Dépense fixe : "✓ montant" en
+// existant (montants, dépli, historique). Couleur du montant : neutre
+// ≤ 80 %, orange 81–99 %, rouge ≥ 100 % (barre : vert/orange/rouge). Dépense fixe : "✓ montant" en
 // vert une fois réglée (sinon montant prévu, sans ✓), jamais de barre ni
 // de pourcentage. Entrée : montant en vert, pas de barre. Présentation
 // pure : aucune écriture Supabase.
 export const VERT_PILULE = "#1D9E75";
 export const ORANGE_PILULE = "#D47C3A";
 export const ROUGE_PILULE = "#E05C4B";
+
+// RÈGLE À NE JAMAIS CASSER — COULEUR D'UN MONTANT (2026-12-13) : un montant
+// est NEUTRE par défaut ; rouge, orange et vert sont réservés aux statuts —
+// dépassement (≥ 100 %), proche du plafond (> 80 %), payé/reçu. La couleur
+// de catégorie ne va que sur l'icône, le ruban ou le point, jamais sur un
+// montant. Mêmes seuils que couleurSelonPourcentage (barre de progression).
+export function couleurMontantStatut(
+  depense: number,
+  budget: number,
+  neutre: string,
+): string {
+  if (budget <= 0) return neutre;
+  // Arrondi comme le "%" affiché : jamais "100 %" en orange.
+  const pct = Math.round((depense / budget) * 100);
+  if (pct >= 100) return ROUGE_PILULE;
+  if (pct > 80) return ORANGE_PILULE;
+  return neutre;
+}
 
 export function couleurSelonPourcentage(pct: number): string {
   if (pct >= 100) return ROUGE_PILULE;
@@ -160,7 +178,7 @@ export function EnTetePilule({
       budget > 0
         ? `${formaterEuros(depense)} / ${formaterEuros(budget)}`
         : `${formaterEuros(depense)}`;
-    couleurMontant = pct !== null ? couleurSelonPourcentage(pct) : C.texte;
+    couleurMontant = couleurMontantStatut(depense, budget, C.texte);
     pctTexte = pct !== null ? `${pct} %` : null;
     progression = pct;
   }
@@ -198,7 +216,9 @@ export function EnTetePilule({
               styles.remplissage,
               {
                 width: `${Math.min(100, Math.max(0, progression))}%`,
-                backgroundColor: couleurMontant,
+                // Barre : seuils de statut inchangés (vert/orange/rouge) —
+                // seul le TEXTE du montant passe en neutre (2026-12-13).
+                backgroundColor: couleurSelonPourcentage(progression),
               },
             ]}
           />

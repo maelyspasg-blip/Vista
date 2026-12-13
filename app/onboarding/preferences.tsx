@@ -844,7 +844,7 @@ export default function Preferences() {
                 {LIBELLE_TYPE[cat.type]}
               </Text>
             </View>
-            <Text style={[styles.resumeMontant, { color: cat.couleur }]}>
+            <Text style={[styles.resumeMontant, { color: C.texte }]}>
               {formaterEuros(Number(cat.montant) || 0)}
             </Text>
           </View>

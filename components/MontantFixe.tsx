@@ -64,7 +64,10 @@ export function MontantFixe({
           size={15}
           color={payee ? couleurPayee : couleurAttente}
         />
-        <Text style={[styles.montant, { color: couleurMontant }]}>
+        {/* Couleurs de statut (2026-12-13) : vert = payée ; sinon couleur
+            atténuée passée par l'appelant (montant prévu, comme la pilule) —
+            jamais la couleur de catégorie. */}
+        <Text style={[styles.montant, { color: payee ? couleurPayee : couleurMontant }]}>
           {formaterEuros(montant)}{!payee && !datePrevue ? " prévus" : ""}
         </Text>
       </View>

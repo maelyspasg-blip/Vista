@@ -2473,7 +2473,7 @@ export default function Planning() {
                       </Text>
                       {ev.montant && (
                         <Text
-                          style={[styles.alldayMontant, { color: ev.couleur }]}
+                          style={[styles.alldayMontant, { color: C.texte }]}
                         >
                           {/* RÈGLE : "+" uniquement pour une entrée d'argent
                               (id préfixé entree_, cf. bloc de génération

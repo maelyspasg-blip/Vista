@@ -17,6 +17,7 @@ import { ACCENTS_KPI, BandeauKpiBureau } from "../../components/BandeauKpiBureau
 import { deposerCibleDefilement } from "../../utils/cibleDefilement";
 import { useIconesEnveloppes } from "../../components/IconeEnveloppe";
 import {
+  couleurMontantStatut,
   EnTetePilule,
   ModaleChoixIcone,
   PiluleEnveloppe,
@@ -421,7 +422,7 @@ function DonutChart({
             >
               {survole.nom ?? ""}
             </Text>
-            <Text style={{ fontSize: 20, fontWeight: "800", color: survole.couleur }}>
+            <Text style={{ fontSize: 20, fontWeight: "800", color: C.texte }}>
               {formaterEuros(survole.valeur)}
             </Text>
             <Text style={{ fontSize: 12, color: C.texteMuted }}>
@@ -2319,12 +2320,26 @@ export default function Dashboard() {
           {env.type === "Fixe" ? (
             <MontantFixe
               env={env}
-              couleurMontant={env.couleur}
+              couleurMontant={C.texteMuted}
               couleurPayee={C.vertText}
               couleurAttente={C.texteMuted}
             />
           ) : (
-            <Text style={[styles.envMontant, { color: env.couleur }]}>
+            <Text
+              style={[
+                styles.envMontant,
+                {
+                  // Couleurs de statut (RÈGLE couleurMontantStatut) :
+                  // reçu = vert, sinon neutre / orange / rouge.
+                  color:
+                    env.type === "Entrée"
+                      ? env.depense !== 0
+                        ? C.vertText
+                        : C.texteMuted
+                      : couleurMontantStatut(env.depense, env.budget, C.texte),
+                },
+              ]}
+            >
               {/* P082 : une Entrée est un montant simple (reçu, ou prévu si
                   pas encore reçu), jamais une jauge "1920 € / 1920 €". */}
               {env.type === "Entrée"
@@ -5214,7 +5229,7 @@ export default function Dashboard() {
                           <Text
                             style={[
                               styles.objectifModalMontant,
-                              { color: obj.couleur },
+                              { color: C.texte },
                             ]}
                           >
                             {formaterEuros(obj.actuel)} / {formaterEuros(obj.cible)}
@@ -5316,7 +5331,7 @@ export default function Dashboard() {
                                 <Text
                                   style={[
                                     styles.objectifModalMontant,
-                                    { color: obj.couleur },
+                                    { color: C.texte },
                                   ]}
                                 >
                                   {formaterEuros(obj.actuel)} / {formaterEuros(obj.cible)}

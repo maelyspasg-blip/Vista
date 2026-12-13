@@ -16,6 +16,7 @@ import { bloquerSiInvite } from "./guestGate";
 import { styleModaleTablette, useEstBureauWeb, useEstTablette } from "./useTablette";
 import { CelluleBureau, LigneBureau } from "../components/DispositionBureau";
 import { ColonnesPartageBureau } from "../components/ColonnesPartageBureau";
+import { couleurMontantStatut } from "../components/PiluleEnveloppe";
 import { useEspacePartage } from "./EspacePartageContext";
 import {
   categoriesDuMois,
@@ -308,7 +309,21 @@ export function VueMoisArchive({
             <View style={styles.envRowRight}>
               {/* Dépense fixe (2026-11-28) : montant seul (réglé, sinon
                   prévu), jamais "X € / X €" ni jauge. */}
-              <Text style={[styles.envMontant, { color: couleur }]}>
+              <Text
+                style={[
+                  styles.envMontant,
+                  {
+                    // Couleurs de statut (RÈGLE couleurMontantStatut) :
+                    // fixe réglée = vert, sinon neutre / orange / rouge.
+                    color:
+                      env.type === "Fixe"
+                        ? env.depense > 0
+                          ? C.vertText
+                          : C.texte
+                        : couleurMontantStatut(env.depense, env.budget, C.texte),
+                  },
+                ]}
+              >
                 {env.type === "Fixe"
                   ? `${formaterEuros(env.depense > 0 ? env.depense : env.budget)}`
                   : `${formaterEuros(env.depense)} / ${formaterEuros(env.budget)}`}
@@ -379,7 +394,7 @@ export function VueMoisArchive({
                       {formaterDateCourte(ligne.date)}
                     </Text>
                   </View>
-                  <Text style={[styles.txMontant, { color: couleur }]}>
+                  <Text style={[styles.txMontant, { color: C.texte }]}>
                     - {formaterEuros(ligne.montant)}
                   </Text>
                   {env.type === "Variable" && onSupprimerDepense && (
@@ -443,7 +458,7 @@ export function VueMoisArchive({
               <Ionicons name="pencil" size={13} color={C.texteMuted} />
             </TouchableOpacity>
           </View>
-          <Text style={[styles.envMontant, { color: couleur }]}>
+          <Text style={[styles.envMontant, { color: C.vertText }]}>
             {formaterEuros(env.depense)}
           </Text>
         </View>
@@ -632,7 +647,7 @@ export function VueMoisArchive({
                         {o.nom}
                       </Text>
                     </View>
-                    <Text style={[styles.envMontant, { color: couleur }]}>
+                    <Text style={[styles.envMontant, { color: C.texte }]}>
                       {formaterEuros(o.actuel)} / {formaterEuros(o.cible)}
                     </Text>
                   </View>
