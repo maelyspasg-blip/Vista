@@ -37,6 +37,7 @@ import {
 import { useGuest } from "../GuestContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BandeauContexteFixe } from "../BandeauContexteFixe";
 import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import {
@@ -3068,6 +3069,10 @@ export default function Budget() {
         { backgroundColor: C.fondPage },
       ]}
     >
+      {/* En-tête déjà hors ScrollView (mois + switcher fixes) : seul le
+          liseré permanent du mode Partagé est ajouté, cf. RÈGLE dans
+          app/BandeauContexteFixe.tsx. */}
+      <BandeauContexteFixe visible={false} />
       {/* Bureau web : header + contenu plafonnés à 1200px et centrés ;
           mobile : simple fragment (cf. components/ConteneurLargeurBureau). */}
       <ConteneurLargeurBureau actif={estBureauWeb} etirer>

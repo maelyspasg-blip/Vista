@@ -28,6 +28,7 @@ import { getInitiales } from "../../utils/initiales";
 import {
   calculerResteEstimeArchive,
   calculerResteHeroArchive,
+  MOIS_LABELS as MOIS_LABELS_COMPLETS,
   moisPrecedent,
 } from "../../utils/exportExcel";
 import {
@@ -102,6 +103,7 @@ import { usePremium } from "../PremiumContext";
 import { useGuest } from "../GuestContext";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BandeauContexteFixe, enTeteHorsEcran } from "../BandeauContexteFixe";
 import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import {
@@ -699,8 +701,18 @@ export default function Dashboard() {
   // d'amener une cible du tutoriel hors champ dans la zone visible, voir
   // faireDefilerVersCibleTutoriel plus bas.
   const scrollOffsetYRef = useRef(0);
+  // En-tête (logo, mois, switcher) sorti de l'écran → bandeau contexte fixe
+  // (cf. RÈGLE dans app/BandeauContexteFixe.tsx). Seuil ≈ hauteur de
+  // l'en-tête ; set uniquement au franchissement du seuil.
+  const [bandeauVisible, setBandeauVisible] = useState(false);
+  const bandeauVisibleRef = useRef(false);
   const gererScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollOffsetYRef.current = e.nativeEvent.contentOffset.y;
+    const horsEcran = enTeteHorsEcran(e.nativeEvent.contentOffset.y, estBureauWeb);
+    if (horsEcran !== bandeauVisibleRef.current) {
+      bandeauVisibleRef.current = horsEcran;
+      setBandeauVisible(horsEcran);
+    }
   };
   // Étape du tutoriel dont la cible peut être hors champ (carte "Budget",
   // plus bas dans le ScrollView) — scrolle si besoin avant que la bulle ne
@@ -3117,6 +3129,10 @@ export default function Dashboard() {
   return (
     <View style={{ flex: 1, backgroundColor: C.fondPage }}>
       <AlerteBudgetBanner />
+      <BandeauContexteFixe
+        visible={bandeauVisible}
+        libelleMois={`${MOIS_LABELS_COMPLETS[new Date().getMonth()]} ${new Date().getFullYear()}`}
+      />
       <ScrollView
         ref={scrollRef}
         style={[

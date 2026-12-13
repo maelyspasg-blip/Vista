@@ -127,6 +127,7 @@ import { useTutoriel } from "../TutorielContext";
 import { TiroirStats } from "../TiroirStats";
 import { useEspacePartage } from "../EspacePartageContext";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BandeauContexteFixe, enTeteHorsEcran } from "../BandeauContexteFixe";
 import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import {
@@ -1849,6 +1850,11 @@ export default function Analytics() {
     cleFocus: cleFocusTutoriel,
   } = useCiblesTutoriel();
   const scrollRef = useRef<ScrollView>(null);
+  // En-tête (titre, mois, switcher) sorti de l'écran → bandeau contexte fixe
+  // (cf. RÈGLE dans app/BandeauContexteFixe.tsx). Seuil ≈ hauteur de
+  // l'en-tête ; set uniquement au franchissement du seuil.
+  const [bandeauVisible, setBandeauVisible] = useState(false);
+  const bandeauVisibleRef = useRef(false);
   // Tiroirs ouverts de force par le tutoriel (voir la prop forcerOuvert de
   // TiroirStats) — une fois ouvert, un tiroir le reste même après que
   // l'étape correspondante n'est plus active.
@@ -8594,9 +8600,18 @@ export default function Analytics() {
         estBureauWeb && styles.containerBureau,
       ]}
     >
+      <BandeauContexteFixe visible={bandeauVisible} libelleMois={LABEL_MOIS_ACTUEL} />
       <ScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
+        onScroll={(e) => {
+          const horsEcran = enTeteHorsEcran(e.nativeEvent.contentOffset.y, estBureauWeb);
+          if (horsEcran !== bandeauVisibleRef.current) {
+            bandeauVisibleRef.current = horsEcran;
+            setBandeauVisible(horsEcran);
+          }
+        }}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={rafraichissementEnCours}

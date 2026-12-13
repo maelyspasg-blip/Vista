@@ -70,6 +70,7 @@ import { useTutoriel } from "../TutorielContext";
 import { FrequenceEvenement, genererOccurrencesEvenement } from "../../utils/evenements";
 import { getJoursFeries } from "../../utils/joursFeries";
 import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
+import { BandeauContexteFixe } from "../BandeauContexteFixe";
 import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import { SurvolBureau } from "../../components/SurvolBureau";
@@ -2322,6 +2323,10 @@ export default function Planning() {
         { backgroundColor: C.fondPage },
       ]}
     >
+      {/* En-tête déjà hors ScrollView (switcher + date fixes) : seul le
+          liseré permanent du mode Partagé est ajouté, cf. RÈGLE dans
+          app/BandeauContexteFixe.tsx. */}
+      <BandeauContexteFixe visible={false} />
       {/* Bureau web : tout l'écran (header, sélecteur, vues) plafonné à
           1200px et centré ; etirer car les vues Jour/Semaine/Mois occupent
           toute la hauteur. Mobile : simple fragment. */}
