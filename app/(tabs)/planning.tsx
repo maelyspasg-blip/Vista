@@ -73,7 +73,11 @@ import { SwitcherEspacePartage } from "../SwitcherEspacePartage";
 import { BoutonReglagesBureau } from "../BoutonReglagesBureau";
 import { BoutonThemeBureau } from "../../components/BoutonThemeBureau";
 import { SurvolBureau } from "../../components/SurvolBureau";
-import { formaterMinutes, SelectionPlageHoraire } from "../../components/SelectionPlageHoraire";
+import {
+  CibleDeplacement,
+  formaterMinutes,
+  SelectionPlageHoraire,
+} from "../../components/SelectionPlageHoraire";
 import { useEspacePartage } from "../EspacePartageContext";
 import {
   EvenementPartenaire,
@@ -1891,6 +1895,101 @@ export default function Planning() {
     });
   };
 
+  // RÈGLE À NE JAMAIS CASSER — DÉPLACEMENT D'UN ÉVÉNEMENT PAR GLISSER
+  // (2026-12-13, demande explicite) : seuls MES événements simples sont
+  // déplaçables. Bloqués (fantôme gris verrouillé, rien n'est écrit) :
+  //   - compte invité (lecture seule) ;
+  //   - événement automatique (échéance Fixe, entrée prévue, objectif,
+  //     jour férié — pas de ligne `evenements`) ;
+  //   - événement du partenaire, commun compris (modifiable via le pop-up,
+  //     jamais par glisser) ;
+  //   - événement FINANCIER : changer sa date retire/réapplique son montant
+  //     (montantApplique, store.modifierEvenement) et peut le faire changer
+  //     de mois — un glisser ne doit jamais fausser un budget ;
+  //   - événement RÉCURRENT : une occurrence vient d'une seule ligne, la
+  //     déplacer déplacerait toute la série ;
+  //   - événement sur plusieurs jours / toute la journée (hors grille).
+  // Revérifié dans deplacerEvenement avant toute écriture.
+  const raisonBlocageDeplacement = (ev: EvenementUnifie): string | null => {
+    if (isGuest) return "Compte d'essai";
+    if (!ev.modifiable || !ev.evenementId) return "Événement automatique";
+    if (ev.proprietaire !== "moi") return "Événement du partenaire";
+    const source = objStore.evenements.find((e) => e.id === ev.evenementId);
+    if (!source) return "Événement automatique";
+    if (source.estFinancier) return "Événement financier";
+    if (source.recurrent) return "Événement récurrent";
+    if (source.dateFin || source.touteLaJournee) return "Sur plusieurs jours";
+    return null;
+  };
+  const ciblesDepuisPositions = (
+    positions: ReturnType<typeof calculerPositions>,
+  ): CibleDeplacement[] =>
+    positions.map(({ ev, top, height, left, width }) => ({
+      id: ev.id,
+      evenementId: ev.evenementId,
+      top,
+      height,
+      left,
+      width,
+      debutMinutes: heureEnMinutes(ev.heure),
+      dureeHeures: ev.duree || 1,
+      nom: ev.nom,
+      couleur: ev.couleur,
+      blocage: raisonBlocageDeplacement(ev),
+    }));
+  const deplacementEnCoursRef = useRef(false);
+  const deplacerEvenement = async (
+    cible: CibleDeplacement,
+    debutMinutes: number,
+    date: Date,
+  ) => {
+    // Même garde que creationEvenementEnCours (P029) : deux relâchements
+    // rapprochés n'entrelacent jamais annulation/programmation des rappels.
+    if (deplacementEnCoursRef.current) return;
+    deplacementEnCoursRef.current = true;
+    try {
+      await deplacerEvenementInterne(cible, debutMinutes, date);
+    } finally {
+      deplacementEnCoursRef.current = false;
+    }
+  };
+  const deplacerEvenementInterne = async (
+    cible: CibleDeplacement,
+    debutMinutes: number,
+    date: Date,
+  ) => {
+    const source = objStore.evenements.find((e) => e.id === cible.evenementId);
+    if (
+      !source ||
+      isGuest ||
+      // Défensif : objStore.evenements ne contient que MES lignes
+      // aujourd'hui ; jamais d'écriture si l'id est aussi celui d'un
+      // événement du partenaire.
+      evenementsPartenaire.some((e) => e.id === source.id) ||
+      source.estFinancier ||
+      source.recurrent ||
+      source.dateFin ||
+      source.touteLaJournee
+    ) {
+      return;
+    }
+    const heure = formaterMinutes(debutMinutes);
+    const dateISO = dateVersISO(date);
+    if (dateISO === source.date && heureEnMinutes(heure) === heureEnMinutes(source.heure)) return;
+    objStore.modifierEvenement(source.id, { date: dateISO, heure });
+    // Notifications : mêmes règles que sauvegarderModificationEvenement —
+    // toujours annulées, reprogrammées seulement si actives pour cet
+    // événement (jamais pour un récurrent, exclu ici de toute façon).
+    await annulerNotificationsEvenement(source.id);
+    if (source.notifierActif && objStore.notificationsActives) {
+      const autorise = await demanderPermissionNotifications();
+      if (autorise) {
+        await programmerNotificationsEvenement(source.id, source.nom, date, heure, false);
+      }
+    }
+  };
+  const positionsJour = calculerPositions(evsHorairesJour(dateActuelle));
+
   const debutSemaineVue = debutSemaine(dateActuelle);
   const joursSemaineVue = Array.from({ length: 7 }, (_, i) => {
     const jourDate = new Date(debutSemaineVue);
@@ -2500,6 +2599,10 @@ export default function Planning() {
                     onDebutSelection={debuterSelectionPlage}
                     onFinSelection={terminerSelectionPlage}
                     onSelection={(debut, duree) => creerDepuisPlage(debut, duree, dateActuelle)}
+                    cibles={ciblesDepuisPositions(positionsJour)}
+                    onDeplacer={(cible, debut) => {
+                      deplacerEvenement(cible, debut, dateActuelle).catch(() => {});
+                    }}
                   >
                     {/* RÈGLE : "ligne verticale fine et continue" (Timeline
                         premium) — hauteur posée explicitement (jamais
@@ -2538,7 +2641,7 @@ export default function Planning() {
                         }}
                       />
                     ))}
-                    {calculerPositions(evsHorairesJour(dateActuelle)).map(
+                    {positionsJour.map(
                       ({ ev, top, height, left, width }) => {
                         const important =
                           ev.estFinancier || estEvenementRecurrent(ev);
@@ -2809,6 +2912,18 @@ export default function Planning() {
                       onSelection={(debut, duree) => {
                         setDateActuelle(jourDate);
                         creerDepuisPlage(debut, duree, jourDate);
+                      }}
+                      cibles={ciblesDepuisPositions(positions)}
+                      decalagesJoursPermis={[-i, 6 - i]}
+                      libelleJour={(decalage) => {
+                        const d = new Date(jourDate);
+                        d.setDate(d.getDate() + decalage);
+                        return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
+                      }}
+                      onDeplacer={(cible, debut, decalage) => {
+                        const d = new Date(jourDate);
+                        d.setDate(d.getDate() + decalage);
+                        deplacerEvenement(cible, debut, d).catch(() => {});
                       }}
                     >
                       {HEURES.map((h, hi) => (
